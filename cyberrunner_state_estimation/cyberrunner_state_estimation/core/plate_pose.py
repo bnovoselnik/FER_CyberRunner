@@ -90,11 +90,16 @@ class PlatePoseEstimator:
                                   [0,  fy, cy],
                                   [0,  0,  1]])
 
-        # Scale the camera_matrix down to a horizontal resolution of 640
-        camera_matrix[:2] /= (img_w // 640)
-
-        # Add 20 to cy to compensate for the 20px border we add (???)
-        camera_matrix[1, 2] += 20
+        if (img_w, img_h) == (1280, 720):
+            # Geometry of the legacy 16:9 recordings, padded to 640x400.
+            camera_matrix[:2] *= 0.5
+            camera_matrix[1, 2] += 20
+        elif (img_w, img_h) == (1920, 1200):
+            # Each output pixel represents a 3x3 block centered at (3u+1, 3v+1).
+            camera_matrix[:2, 2] -= 1
+            camera_matrix[:2] /= 3
+        else:
+            raise ValueError(f"Unsupported calibration resolution: {img_w}x{img_h}")
 
         # Store these camera parameters as instance vars
         self.K = camera_matrix

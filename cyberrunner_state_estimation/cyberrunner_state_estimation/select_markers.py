@@ -31,6 +31,8 @@ class MarkerSelector(Node):
 
     def select_marker(self, data):
         frame = self.br.imgmsg_to_cv2(data)
+        if self.markers:
+            frame = frame.copy()  # OpenCV draws into the image received from ROS.
         for i, c in enumerate(self.markers):
             cv2.drawMarker(frame, c, (255, 255, 255), cv2.MARKER_CROSS, 15, 3)
             cv2.putText(
@@ -67,7 +69,7 @@ class MarkerSelector(Node):
         cv2.waitKey(1)
 
     def draw_x(self, event, x, y, flags, param):
-        if event == cv2.EVENT_LBUTTONUP:
+        if event == cv2.EVENT_LBUTTONUP and len(self.markers) < 8:
             self.markers.append([x, y])
             self.clicked = True
 

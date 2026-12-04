@@ -5,6 +5,10 @@ Before we can start using CyberRunner, we need to first **calibrate the camera**
 
 ## Camera Calibration
 
+For the TechNexion VCS-AR0234-C, use the [guided OpenCV calibration tool](../cyberrunner_camera/README.md).
+Its default capture resolution is 1920 × 1200. The publisher resizes the full frame
+to 640 × 400 for marker selection and state estimation. Use the TXT exported by the guide.
+
 In order for the position of the ball within the labyrinth to be tracked, we need to first calibrate the camera. For this purpose, we use the <a href="https://sites.google.com/site/scarabotix/ocamcalib-omnidirectional-camera-calibration-toolbox-for-matlab" target="_blank">COCamCalib MATLAB toolbox</a>.
 
 1. Follow the steps <a href="https://sites.google.com/site/scarabotix/ocamcalib-omnidirectional-camera-calibration-toolbox-for-matlab" target="_blank">here</a> to obtain the calibration results for your camera. 

@@ -17,8 +17,6 @@ class VideoPublisher(Node):
     with the state-estimation code.
     """
 
-    EXPECTED_VIDEO_WIDTH = 640
-    EXPECTED_VIDEO_HEIGHT = 360
     MIN_EXPECTED_VIDEO_FPS = 50
     MAX_EXPECTED_VIDEO_FPS = 60
 
@@ -39,16 +37,10 @@ class VideoPublisher(Node):
         # Verify the video meets our requirements
         video_width = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH))
         video_height = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
-        if (video_width == self.EXPECTED_VIDEO_WIDTH) and (video_height == self.EXPECTED_VIDEO_HEIGHT):
-            scale = False
-        elif (video_width == 2 * self.EXPECTED_VIDEO_WIDTH) and (video_height == 2 * self.EXPECTED_VIDEO_HEIGHT):
-            # We'll need to resize the video
-            scale = True
-        else:
-            print(f"Error: The video file must have a resolution of either {self.EXPECTED_VIDEO_WIDTH}x{self.EXPECTED_VIDEO_HEIGHT} "
-                  f"or {2 * self.EXPECTED_VIDEO_WIDTH}x{2 * self.EXPECTED_VIDEO_HEIGHT}.\n"
-                  f"The provided video has a resolution of {video_width}x{video_height}.")
-            sys.exit(1)
+        source_size = (video_width, video_height)
+        if source_size not in ((1920, 1200), (640, 400), (1280, 720), (640, 360)):
+            sys.exit(f"Unsupported video size {video_width}x{video_height}. "
+                     "Expected 1920x1200, 640x400, 1280x720 or 640x360.")
 
         video_fps = int(cap.get(cv2.CAP_PROP_FPS))
         if (video_fps < self.MIN_EXPECTED_VIDEO_FPS) or (video_fps > self.MAX_EXPECTED_VIDEO_FPS):
@@ -77,12 +69,13 @@ class VideoPublisher(Node):
                 else:
                     break
 
-            # Resize the video if necessary
-            if scale:
-                frame = cv2.resize(frame, dsize=(self.EXPECTED_VIDEO_WIDTH, self.EXPECTED_VIDEO_HEIGHT))
-
-            # Add the standard border on the top and bottom
-            frame = cv2.copyMakeBorder(frame, 20, 20, 0, 0, cv2.BORDER_CONSTANT, 0)
+            if source_size == (1920, 1200):
+                frame = cv2.resize(frame, (640, 400), interpolation=cv2.INTER_AREA)
+            elif source_size in ((1280, 720), (640, 360)):
+                # Preserve the original geometry for recordings made with the 16:9 camera mode.
+                if source_size == (1280, 720):
+                    frame = cv2.resize(frame, (640, 360))
+                frame = cv2.copyMakeBorder(frame, 20, 20, 0, 0, cv2.BORDER_CONSTANT, 0)
 
             # Convert the frame to a ROS image message and publish it
             msg = self.br.cv2_to_imgmsg(frame)
