@@ -31,10 +31,16 @@ class Detector:
     # Parameters for detecting the ball
     BALL_CROP_SIZE = 50           # The side length of the cropping square when detecting the ball
     BALL_HSV_RANGES = (           # Masking parameters used when detecting the ball
-        (89, 121),   # (minHue, maxHue)
-        (155, 255),  # (minSat, maxSat)
+        (80, 115),   # (minHue, maxHue)
+        (60, 255),   # (minSat, maxSat)
         (15, 255)    # (minVal, maxVal)
     )
+    # Calibrated 2026-12-04 for the FER camera (1920x1200 -> 640x400) on a 28 s recording of the
+    # board being tilted by hand. The dark teal ball has H 91-104 and S 78-220 (1st-99th pct),
+    # while the board has H 0-17, so hue does the separating. With these ranges the ball blob
+    # area is >= 150 px and the largest non-ball blob on the board is 57 px, both clear of the
+    # 110 px minimum area in gaussian_robust.detect_gaussian. The old range (89-121, S >= 155)
+    # kept only the ball's specular highlights and missed it in most frames.
     BALL_PERCENTILE = 6           # Gaussian detection q-th percentile
     BALL_THRESHOLD = 10 ** (-4)   # Gaussian detection threshold
 
