@@ -15,34 +15,40 @@ class CamPublisher(Node):
 
         self.publisher = self.create_publisher(Image, "cyberrunner_camera/image", 1)
         self.br = CvBridge()
+
+        # Limit OpenCV's thread pool. With all cores (20 on the lab PC) busy converting 1920x1200 frames,
+        # the UVC stream stalls for ~1.6 s at a time (34 fps on average). With 4 threads it holds 60 fps,
+        # and the conversion is also fastest (0.8 ms vs 1.0 ms with 20 threads).
+        cv2.setNumThreads(4)
+
         self.cap = cv2.VideoCapture(device, cv2.CAP_V4L2)
         if not self.cap.isOpened():
-            print(f"Cannot open device: {device}")
-            exit()
+            raise SystemExit(f"Cannot open device: {device}")
 
         # Setup the video capture settings
-        # self.cap.set(cv2.CAP_PROP_FOURCC, cv2.VideoWriter_fourcc("U", "Y", "V", "Y"))
-        self.cap.set(cv2.CAP_PROP_MODE, cv2.CAP_FFMPEG)
-        self.cap.set(cv2.CAP_PROP_FOURCC, cv2.VideoWriter_fourcc('M', 'J', 'P', 'G'))
-        self.cap.set(cv2.CAP_PROP_FPS, 60)  # 60
-        self.cap.set(cv2.CAP_PROP_FRAME_WIDTH, 1280)  # 1280
-        self.cap.set(cv2.CAP_PROP_FRAME_HEIGHT, 720)  # 720
+        # Uncompressed UYVY: converting a frame takes ~2 ms, versus ~12 ms to decode MJPEG at this size,
+        # and there are no compression artifacts. 1920x1200 UYVY at 60 fps needs USB 3 (~2.2 Gbit/s).
+        self.cap.set(cv2.CAP_PROP_FOURCC, cv2.VideoWriter_fourcc('U', 'Y', 'V', 'Y'))
+        self.cap.set(cv2.CAP_PROP_FRAME_WIDTH, 1920)
+        self.cap.set(cv2.CAP_PROP_FRAME_HEIGHT, 1200)
+        self.cap.set(cv2.CAP_PROP_FPS, 60)
         self.cap.set(cv2.CAP_PROP_BUFFERSIZE, 10)
+        self.cap.set(cv2.CAP_PROP_CONVERT_RGB, 0)   # Raw UYVY; converted explicitly below
 
         # Keep track of how quickly we're publishing images
         frame_count = 0
         previous = time.time()
 
-        while True:
+        while rclpy.ok():
             # Read in the next image
-            ret, frame = self.cap.read()
+            ret, raw = self.cap.read()
             if not ret:
-                print("Failed to obtain camera image. Exiting...")
-                exit()
+                raise SystemExit("Failed to obtain camera image.")
 
-            # Resize the image and add a border to the top & bottom
-            frame = cv2.resize(frame, (640, 360))
-            frame = cv2.copyMakeBorder(frame, 20, 20, 0, 0, cv2.BORDER_CONSTANT, 0)
+            if raw.size != 1920 * 1200 * 2:
+                raise SystemExit(f"Calibration requires 1920x1200 UYVY, camera returned {raw.shape} ({raw.size} bytes).")
+            frame = cv2.cvtColor(raw.reshape(1200, 1920, 2), cv2.COLOR_YUV2BGR_UYVY)
+            frame = cv2.resize(frame, (640, 400), interpolation=cv2.INTER_AREA)
 
             # Publish this image as a ROS message
             msg = self.br.cv2_to_imgmsg(frame)
@@ -66,10 +72,7 @@ class CamPublisher(Node):
                 # Reset our count
                 frame_count = 0
                 previous = now
-
-
-    def cap(self):
-        pass
+        self.cap.release()
 
 
 def main(args=None):
@@ -87,7 +90,7 @@ def main(args=None):
     # Start our ROS node
     rclpy.init(args=args)
     _ = CamPublisher(device, display)
-    rclpy.shutdown()
+    rclpy.try_shutdown()
 
 
 if __name__ == "__main__":
