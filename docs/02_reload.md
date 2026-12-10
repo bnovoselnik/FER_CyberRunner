@@ -33,20 +33,20 @@ Reload Mechanism
 * Optional: Barrel jack adapter to power the solenoid
 
 ## List of 3D-Printed Components
-* 4x <a href="https://github.com/thomasbi1/cyberrunner/blob/master/docs/assets/reload/reload_leg.step" target="_blank">Labyrinth Legs</a> 
-* 1x <a href="https://github.com/thomasbi1/cyberrunner/blob/master/docs/assets/reload/reload_solenoid_push_head.step" target="_blank">Solenoid Push Head Cover</a>
-* 1x <a href="https://github.com/thomasbi1/cyberrunner/blob/master/docs/assets/reload/solenoid_sensor_mount.step" target="_blank">Reload Marble Tray - Part 1</a> 
-* 1x <a href="https://github.com/thomasbi1/cyberrunner/blob/master/docs/assets/reload/reload_sensor_cover_2.step" target="_blank">Sensor Cover - Part 2</a> 
-* 1x <a href="https://github.com/thomasbi1/cyberrunner/blob/master/docs/assets/reload/reload_corridor_3.step" target="_blank">Corridor after Solenoid - Part 3</a> 
-* 1x <a href="https://github.com/thomasbi1/cyberrunner/blob/master/docs/assets/reload/reload_corridor_4.step" target="_blank">Corridor - Part 4</a> 
-* 1x <a href="https://github.com/thomasbi1/cyberrunner/blob/master/docs/assets/reload/reload_corridor_5.step" target="_blank">Corridor - Part 5</a> 
-* 1x <a href="https://github.com/thomasbi1/cyberrunner/blob/master/docs/assets/reload/reload_4_5_mount_6.step" target="_blank">Corridor Mount between 4 and 5 - Part 6</a> 
-* 1x <a href="https://github.com/thomasbi1/cyberrunner/blob/master/docs/assets/reload/reload_corridor_7.step" target="_blank">Corridor - Part 7</a> 
-* 1x <a href="https://github.com/thomasbi1/cyberrunner/blob/master/docs/assets/reload/reload_corridor_8.step" target="_blank">Corridor - Part 8</a> 
-* 1x <a href="https://github.com/thomasbi1/cyberrunner/blob/master/docs/assets/reload/reload_7_8_mount_9.step" target="_blank">Corridor Mount between 7 and 8 - Part 9</a> 
-* 1x <a href="https://github.com/thomasbi1/cyberrunner/blob/master/docs/assets/reload/reload_end_holder.step" target="_blank">Corridor End Mount</a> 
-* 1x <a href="https://github.com/thomasbi1/cyberrunner/blob/master/docs/assets/reload/reload_corner_holder.step" target="_blank">Corridor Corner Mount</a>
-* 1x <a href="https://github.com/thomasbi1/cyberrunner/blob/master/docs/assets/reload/reload_electronics_mount.step" target="_blank">Electronics Holder</a> 
+* 4x <a href="assets/reload/reload_leg.step" target="_blank">Labyrinth Legs</a> 
+* 1x <a href="assets/reload/reload_solenoid_push_head.step" target="_blank">Solenoid Push Head Cover</a>
+* 1x <a href="assets/reload/solenoid_sensor_mount.step" target="_blank">Reload Marble Tray - Part 1</a> 
+* 1x <a href="assets/reload/reload_sensor_cover_2.step" target="_blank">Sensor Cover - Part 2</a> 
+* 1x <a href="assets/reload/reload_corridor_3.step" target="_blank">Corridor after Solenoid - Part 3</a> 
+* 1x <a href="assets/reload/reload_corridor_4.step" target="_blank">Corridor - Part 4</a> 
+* 1x <a href="assets/reload/reload_corridor_5.step" target="_blank">Corridor - Part 5</a> 
+* 1x <a href="assets/reload/reload_4_5_mount_6.step" target="_blank">Corridor Mount between 4 and 5 - Part 6</a> 
+* 1x <a href="assets/reload/reload_corridor_7.step" target="_blank">Corridor - Part 7</a> 
+* 1x <a href="assets/reload/reload_corridor_8.step" target="_blank">Corridor - Part 8</a> 
+* 1x <a href="assets/reload/reload_7_8_mount_9.step" target="_blank">Corridor Mount between 7 and 8 - Part 9</a> 
+* 1x <a href="assets/reload/reload_end_holder.step" target="_blank">Corridor End Mount</a> 
+* 1x <a href="assets/reload/reload_corner_holder.step" target="_blank">Corridor Corner Mount</a>
+* 1x <a href="assets/reload/reload_electronics_mount.step" target="_blank">Electronics Holder</a> 
 
 ## Building the Reload Mechanism
 
@@ -96,7 +96,7 @@ Reload Mechanism
 
 ## Configuring the Electronics
 
-1. Plug in the Arduino to your PC and upload <a href="https://github.com/thomasbi1/cyberrunner/blob/master/docs/assets/reload/arduino/main.ino" target="_blank">this script</a> to the Arduino Nano. Ensure that the BH1750 library is installed.
+1. Plug in the Arduino to your PC and upload <a href="assets/reload/arduino/main.ino" target="_blank">this script</a> to the Arduino Nano. Ensure that the BH1750 library is installed.
 
 2. If the Arduino is powered, you should hear the relay respond when the LED is blocked by the marble. Power the solenoid with the 24V power supply to engage the reload feature!
 

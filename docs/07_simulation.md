@@ -1,0 +1,94 @@
+Simulation
+=====
+
+CyberRunner includes a MuJoCo simulation of the labyrinth. You can use it to try controllers and agents without the robot.
+
+* `cyberrunner_mujoco/` holds the MuJoCo model: the board, walls, frame, ball and the two tilt servos.
+* `cyberrunner_dreamer/cyberrunner_dreamer/sim_env.py` defines `CyberrunnerSimGym`, a Gymnasium environment registered as `cyberrunner-sim-v0`. It subclasses the real robot's environment (`CyberrunnerGym`, `cyberrunner-ros-v0`) and replaces only the connection to the robot. The observation and action spaces, path, reward and termination are the same as on the robot.
+* `cyberrunner_dreamer/cyberrunner_dreamer/sim_demo.py` runs the simulated environment in the MuJoCo viewer with a simple controller.
+
+!!! note "Note"
+
+    The training scripts still use the real robot. The simulation is not fitted to the real robot yet (see [Limitations](#limitations)).
+
+## Installation
+
+Follow [Installation](03_installation.md), including the optional MuJoCo step:
+
+    source ~/cyberrunner_ws/virtual_env/bin/activate
+    pip install mujoco "numpy<2"
+
+Then build the workspace with `--symlink-install`. The environment finds the model through the source tree. To load a different model file, set `CYBERRUNNER_MUJOCO_XML` to its path.
+
+## Running the demo
+
+Source ROS and the workspace. The environment reads the maze path from the package's share directory.
+
+    source /opt/ros/jazzy/setup.bash
+    source ~/cyberrunner_ws/install/setup.bash
+    ~/cyberrunner_ws/virtual_env/bin/python -m cyberrunner_dreamer.sim_demo
+
+This opens the MuJoCo viewer. A hand-written path follower steers the ball through the maze. Close the viewer window or press Ctrl+C in the terminal to stop. The main options are:
+
+| Option | Meaning |
+| --- | --- |
+| `--policy follow\|zero\|random` | Path follower (default), no action, or uniform random actions |
+| `--episodes N`, `--seed S` | Number of episodes and the random seed |
+| `--no-viewer` | Run without the viewer, as fast as possible |
+| `--speed X` | Playback speed in the viewer (1.0 = real time) |
+| `--layout` | Also show the 2D layout view of `CyberrunnerGym` |
+| `--ball-image` | Also show the 64 × 64 ball image the agent sees |
+
+### Sensor model
+
+By default, sensing is ideal: each observation holds the exact, current ball position and plate angles. The sensor options make the observation look like what the state estimator reports on the robot:
+
+| Option | Meaning | `--realistic` value |
+| --- | --- | --- |
+| `--obs-delay MS` | Age of each observation | 30 ms (estimated) |
+| `--action-delay MS` | Delay from an action to the servos | 10 ms (estimated) |
+| `--pos-noise MM` | Ball position noise, standard deviation per axis | 0.1 mm (measured) |
+| `--angle-noise DEG` | Plate angle noise, standard deviation | 0.05° (measured) |
+| `--dropout P` | Probability that a frame misses the ball | 6e-4 (measured) |
+
+`--realistic` turns on all five parts with the values above. Each option sets one part and leaves the others ideal. Combined with `--realistic`, an option replaces that part of the preset. For example:
+
+    ~/cyberrunner_ws/virtual_env/bin/python -m cyberrunner_dreamer.sim_demo --realistic
+    ~/cyberrunner_ws/virtual_env/bin/python -m cyberrunner_dreamer.sim_demo --obs-delay 30 --pos-noise 0.1
+    ~/cyberrunner_ws/virtual_env/bin/python -m cyberrunner_dreamer.sim_demo --realistic --obs-delay 15
+
+The noise and dropout values were measured from manual runs on the robot. The delays are estimates, because the motors were not mounted yet. The path follower's gains are tuned for ideal sensing, and it fails with the full `--realistic` preset.
+
+## Using the environment in code
+
+    import gymnasium as gym
+    import cyberrunner_dreamer  # registers the environments
+    from cyberrunner_dreamer.sim_env import CyberrunnerSimGym
+
+    env = gym.make("cyberrunner-sim-v0")   # ideal sensing
+    # env = gym.make("cyberrunner-sim-v0", **CyberrunnerSimGym.REALISTIC_SENSING)
+    obs, info = env.reset(seed=0)
+    obs, reward, terminated, truncated, info = env.step(env.action_space.sample())
+
+The constructor also takes `obs_delay`, `action_delay` (s), `pos_noise` (m), `angle_noise` (rad) and `dropout_prob` individually. It also takes `control_hz` (default 60), `hole_radius`, `start_noise` and `render_image`, and passes any other argument on to `CyberrunnerGym`. The docstrings in `sim_env.py` describe them.
+
+## The model
+
+* **Servos.** Each tilt axis is driven by a model of a current-controlled DYNAMIXEL XL330-M077-T. An action of ±1 is ±200 mA of Goal Current, as on the robot. The model converts current to plate torque with the datasheet torque constant (0.215 N·m stall torque at 1.47 A, 5 V). The environment limits the torque with the servo's speed–torque line (383 rpm no-load speed) and with the 1750 mA current limit. The rotor inertia and gearbox friction are reflected to the plate as joint armature and friction loss. The values and their sources are in the `tilt` default class and the `<custom>` numerics of `cyberrunner.xml`.
+* **Joint limits.** The plate tilts at most ±8°, with stiff, critically damped limits, so fast or random actions don't launch the ball.
+* **Holes.** MuJoCo collides the ball with the convex hull of the board mesh, so the ball would roll over the holes. Instead, the environment ends the episode when the ball's centre comes within `hole_radius` (7.5 mm) of a hole centre.
+* **Units.** The model uses centimetres and grams. The environment converts to metres for observations.
+
+## Limitations
+
+* The knob mechanism's ratio (`knob_ratio`, servo rotation per plate rotation) is set to 30 but has **not been measured**. The rotor inertia and gearbox friction are estimates, and the masses come from CAD geometry and nominal densities. Nothing has been fitted to the real robot yet.
+* The sign convention of the actions follows the state estimator's angle definitions, not measurements of the mounted motors.
+* The observation and action delays in `REALISTIC_SENSING` are estimates. Measure them on the robot before relying on them.
+
+## Viewing and regenerating the model
+
+To view the model on its own, run, in `cyberrunner_mujoco/`:
+
+    python -m mujoco.viewer --mjcf=cyberrunner.xml
+
+The generated assets (the wall geometry in `cyberrunner_walls.xml` and the maze and marker images in `assets/`) are in the repository. To regenerate them after changing the layout, run `python generate_assets.py` in `cyberrunner_mujoco/` (it needs Pillow). The steps to recreate the board mesh are in `cyberrunner_mujoco/sources/How to create board_mesh.obj.txt`.

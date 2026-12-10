@@ -87,7 +87,7 @@ Verify that ROS environment variables are declared
 ```
 cd ~
 mkdir cyberrunner_ws && cd cyberrunner_ws && mkdir src && cd src
-git clone https://github.com/BKaropczyc/STAC_CyberRunner.git
+git clone https://github.com/bnovoselnik/FER_CyberRunner.git
 cd ..
 ```
 
@@ -104,11 +104,16 @@ pip install --upgrade pip
 ```
 
 ```
-pip install -e src/STAC_CyberRunner/dreamerv3
+pip install -e src/FER_CyberRunner/dreamerv3
 ```
 
 ```
 pip install pygame
+```
+
+To use the [MuJoCo simulation](07_simulation.md), also install MuJoCo. Keep NumPy below 2.0, which ROS Jazzy and DreamerV3 need:
+```
+pip install mujoco "numpy<2"
 ```
 
 > **Optional**: You can check whether JAX can access your GPU with:
@@ -170,12 +175,24 @@ Reboot the machine and test this setup with:
 sudo /usr/local/sbin/set_usb_latency.sh
 ```
 
-It should indicate that is is setting the latency for `USB0`, and should **NOT** retuire a root password to execute
+It should indicate that it is setting the latency for `USB0`, and should **NOT** require a root password to execute.
 
 ## Install other required packages
 
 ```
 sudo apt install ffmpeg
+```
+
+## Configure the camera driver
+
+Make the UVC driver drop incomplete frames instead of passing them on. Otherwise, a frame that loses data over USB arrives shifted or corrupted, and the state estimator gets a wrong image:
+```
+echo "options uvcvideo nodrop=0" | sudo tee /etc/modprobe.d/uvcvideo.conf
+```
+
+The setting takes effect after a reboot, or after reloading the driver with the camera unplugged (`sudo modprobe -r uvcvideo && sudo modprobe uvcvideo`). Check it with:
+```
+cat /sys/module/uvcvideo/parameters/nodrop    # Should print 0
 ```
 
 ---

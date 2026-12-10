@@ -22,3 +22,4 @@ nav:
   - 'Initial Configuration': '04_initial_config.md'
   - 'Train': '05_train.md'
   - 'Troubleshooting': '06_troubleshooting.md'
+  - 'Simulation': '07_simulation.md'

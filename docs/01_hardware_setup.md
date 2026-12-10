@@ -21,18 +21,18 @@ Hardware Setup
 * 1x <a href="https://www.robotis.us/u2d2-power-hub-board-set/" target="_blank">ROBOTIS U2D2 Power Hub Board</a>
 * 3x wires to extend cable to reach between both motors
 * 1x 5V3A Power Supply (2.5mm ID / 5.5mm OD) - <a href="https://www.amazon.com/Supply-Adapter-100-240V-Replacement-Transformer/dp/B0B524GZMN" target="_blank">example</a>
-* 2x <a href="https://github.com/thomasbi1/cyberrunner/blob/master/docs/assets/motors/motor_shaft_coupler.step" target="_blank">Motor couplings</a> (to 3d print)
+* 2x <a href="assets/motors/motor_shaft_coupler.step" target="_blank">Motor couplings</a> (to 3d print)
     Note: These couplings may break after being coupled to the motor. We recommend to print 2x extra.
-* 2x <a href="https://github.com/thomasbi1/cyberrunner/blob/master/docs/assets/motors/motor_mounting_bracket.step" target="_blank">Motor mounting brackets</a> (to 3d print)
+* 2x <a href="assets/motors/motor_mounting_bracket.step" target="_blank">Motor mounting brackets</a> (to 3d print)
 * 8x M2x6 B610 bolts fix couplers to the motors (included with motors)
 * 4x M3x10 bolts to mount bracket to the labyrinth
 * Heat shrink
 
 
 ### Camera
-* 1x <a href="https://www.e-consystems.com/industrial-cameras/ar0234-usb3-global-shutter-camera.asp#" target="_blank">See3CAM_24CUG USB3 Camera</a> (with enclosure)
-* 1x <a href="https://github.com/thomasbi1/cyberrunner/blob/master/docs/assets/camera/camera_mounting_plate.step" target="_blank">Camera mounting plate</a> 
-* 1x <a href="https://github.com/thomasbi1/cyberrunner/blob/master/docs/assets/camera/camera_assembly_mount.step" target="_blank">Camera assembly bracket</a>
+* 1x TechNexion VCS-AR0234-C USB3 camera. This fork uses it at 1920 × 1200, uncompressed UYVY at 60 fps, which needs a USB 3 port (about 2.2 Gbit/s). The original CyberRunner used the <a href="https://www.e-consystems.com/industrial-cameras/ar0234-usb3-global-shutter-camera.asp#" target="_blank">e-con See3CAM_24CUG</a> (with enclosure), which has the same AR0234 sensor. The mounting plate below was designed for the See3CAM_24CUG.
+* 1x <a href="assets/camera/camera_mounting_plate.step" target="_blank">Camera mounting plate</a> 
+* 1x <a href="assets/camera/camera_assembly_mount.step" target="_blank">Camera assembly bracket</a>
 * 4x M2x8 bolts to attach the camera to the mounting plate
 * 2x 2020 T-slotted Aluminum with lengths of 40 cm and 20 cm
 * 7x L-brackets for T-slotted aluminum, size M5
@@ -145,15 +145,15 @@ Next, blue markers are placed on the labyrinth to estimate the inclination angle
 3. The U2D2 communicates the computed actions from the computer to the motors. Connect it to the computer with the USB Micro-B cable provided in the Starter Kit.
 
 
-4. Connect the camera to the computer with the included USB cable.
+4. Connect the camera to a USB 3 port of the computer with the included USB cable.
 
 
-4. Plug in the 5V Power Supply and connect it to the U2D2 Power Hub to power the motors.
+5. Plug in the 5V Power Supply and connect it to the U2D2 Power Hub to power the motors.
 
 !!! warning "Warning"
 
-    The power supply in the Starter Kit is 12 V and should not be with these motors!
+    The power supply in the Starter Kit is 12 V and should not be used with these motors!
 
 
-5. OPTIONAL: Use the included rivets and supports to secure the U2D2 and Power Hub to the side or bottom of the labyrinth. If desired, organize the cables with zip ties and zip tie mounts. 
+6. OPTIONAL: Use the included rivets and supports to secure the U2D2 and Power Hub to the side or bottom of the labyrinth. If desired, organize the cables with zip ties and zip tie mounts. 
 <!-- (TODO photo) -->
