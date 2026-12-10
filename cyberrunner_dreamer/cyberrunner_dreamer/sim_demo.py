@@ -1,0 +1,139 @@
+"""
+Run the MuJoCo CyberRunner simulation (sim_env.py) with a simple controller, optionally in the MuJoCo viewer.
+
+    source /opt/ros/jazzy/setup.bash && source ~/cyberrunner_ws/install/setup.bash
+    ~/cyberrunner_ws/virtual_env/bin/python -m cyberrunner_dreamer.sim_demo                 # path follower, in the viewer
+    ~/cyberrunner_ws/virtual_env/bin/python -m cyberrunner_dreamer.sim_demo --policy random
+    ~/cyberrunner_ws/virtual_env/bin/python -m cyberrunner_dreamer.sim_demo --no-viewer --episodes 5
+
+Policies:
+    follow  A hand-written path follower: steer the ball's velocity toward a point a little way ahead on the path.
+            It uses the true ball position and plate angles, so it is a reference for what the simulated task
+            needs, not a controller for the real robot.
+    zero    No action (the board stays roughly level).
+    random  Uniform random actions.
+"""
+import argparse
+import time
+
+import gymnasium as gym
+import numpy as np
+
+import cyberrunner_dreamer  # noqa: F401  (registers the environments)
+
+BALL_ACCEL = 9.80665 * 5.0 / 7.0   # m/s^2 per unit sin(tilt) for a solid ball rolling without slipping
+
+
+class PathFollower:
+    """Velocity-tracking controller: path -> desired ball velocity -> desired plate angles -> tilt rate actions."""
+
+    def __init__(self, env, speed=0.06, kv=6.0, k_tilt=15.0, lookahead=2, max_tilt_deg=4.0):
+        self.env = env
+        self.speed = speed            # Target ball speed along the path (m/s)
+        self.kv = kv                  # Velocity error -> acceleration gain (1/s)
+        self.k_tilt = k_tilt          # Angle error -> tilt rate gain (1/s)
+        self.lookahead = lookahead    # Which of the observation's path points to aim at (each is 12 mm further on)
+        self.max_tilt = np.deg2rad(max_tilt_deg)
+        self.prev_pos = None
+
+    def reset(self):
+        self.prev_pos = None
+
+    def __call__(self, obs):
+        env = self.env
+        pos = env.ball_position()
+        vel = np.zeros(2) if self.prev_pos is None else (pos - self.prev_pos) / env.dt
+        self.prev_pos = pos
+
+        # Desired velocity: toward a point ahead on the path, slowing down when it is close
+        target = env.obs["goal"].reshape(-1, 2)[self.lookahead]   # Relative to the ball (m), before normalization
+        dist = np.linalg.norm(target)
+        v_des = target / dist * min(self.speed, 4.0 * dist) if dist > 1e-6 else np.zeros(2)
+
+        # Desired acceleration -> plate angles. +alpha rolls the ball toward -x, +beta toward -y
+        acc = np.clip(self.kv * (v_des - vel) / BALL_ACCEL, -1.0, 1.0)
+        angles_des = np.clip(-np.arcsin(acc), -self.max_tilt, self.max_tilt)
+
+        # Tilt toward the desired angles
+        rate = self.k_tilt * (angles_des - np.array([env.alpha, env.beta]))
+        return np.clip(rate / env.max_tilt_rate, -1.0, 1.0)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--policy", choices=["follow", "zero", "random"], default="follow")
+    parser.add_argument("--episodes", type=int, default=3)
+    parser.add_argument("--seed", type=int, default=0)
+    parser.add_argument("--no-viewer", action="store_true", help="Run without the 3D viewer, as fast as possible")
+    parser.add_argument("--speed", type=float, default=1.0, help="Playback speed in the viewer (1.0 = real time)")
+    parser.add_argument("--layout", action="store_true", help="Also show the 2D layout view of CyberrunnerGym")
+    parser.add_argument("--ball-image", action="store_true", help="Also show the 64x64 ball image the agent sees")
+    args = parser.parse_args()
+
+    env = gym.make(
+        "cyberrunner_dreamer:cyberrunner-sim-v0",
+        render_mode="human" if args.layout else None,
+        render_image=args.ball_image or args.policy != "follow",
+    ).unwrapped
+
+    rng = np.random.default_rng(args.seed)
+    follower = PathFollower(env)
+    policies = {
+        "follow": follower,
+        "zero": lambda obs: np.zeros(2),
+        "random": lambda obs: rng.uniform(-1.0, 1.0, size=2),
+    }
+    policy = policies[args.policy]
+
+    viewer = None
+    if not args.no_viewer:
+        import mujoco.viewer
+        viewer = mujoco.viewer.launch_passive(env.model, env.data)
+        viewer.cam.lookat[:] = [16.6, 14.3, -2.0]
+        viewer.cam.distance, viewer.cam.elevation, viewer.cam.azimuth = 55.0, -60.0, 90.0
+
+    if args.ball_image:
+        import cv2
+
+    results = []
+    try:
+        for episode in range(args.episodes):
+            obs, _ = env.reset(seed=args.seed + episode)
+            follower.reset()
+            best = 0.0
+            info = {"success": False, "in_hole": False}
+            while True:
+                tick = time.time()
+                if viewer is not None and not viewer.is_running():
+                    break
+                obs, reward, terminated, truncated, info = env.step(policy(obs))
+                best = max(best, info["path_fraction"])
+
+                if viewer is not None:
+                    viewer.sync()
+                    time.sleep(max(0.0, env.dt / args.speed - (time.time() - tick)))
+                if args.ball_image:
+                    cv2.imshow("Ball image", cv2.resize(obs["image"], (256, 256), interpolation=cv2.INTER_NEAREST))
+                    cv2.waitKey(1)
+                if terminated or truncated:
+                    break
+            closed = viewer is not None and not viewer.is_running()
+            results.append((best, info["success"], info["in_hole"]))
+            if closed:
+                print("Viewer closed.")
+                break
+            if viewer is not None:
+                time.sleep(1.0)   # Show the final state for a moment
+    finally:
+        if viewer is not None:
+            viewer.close()
+        env.close()
+
+    print("=" * 40)
+    for i, (best, success, in_hole) in enumerate(results):
+        outcome = "goal" if success else ("hole" if in_hole else "stopped")
+        print(f"Episode {i + 1}: {100 * best:5.1f} % of the path, {outcome}")
+
+
+if __name__ == "__main__":
+    main()

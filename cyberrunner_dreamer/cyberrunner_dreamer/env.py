@@ -32,8 +32,6 @@ class CyberrunnerGym(gym.Env):
         send_actions=True
     ):
         super().__init__()
-        if not rclpy.ok():
-            rclpy.init()
 
         # Define the Observation and Action spaces for the environment
         # Observation space
@@ -51,7 +49,6 @@ class CyberrunnerGym(gym.Env):
 
         # Initialize our instance variables
         self.render_mode = render_mode
-        self.br = CvBridge()
         self.repeat = repeat     # The number of times our ROS node will 'spin' to get each new observation
         self.offset = np.array([0.276, 0.231]) / 2.0    # Move the origin for ball positions to the lower-left corner of the maze
                                                         # TODO: Check these measurements!
@@ -97,6 +94,19 @@ class CyberrunnerGym(gym.Env):
         self.goal_norm_max = np.array(
             [0.0002 * 60 * k for k in range(1, self.num_rel_path + 1) for _ in range(2)]
         )
+
+        # Connect to the robot (or, in a subclass, to a simulation of it)
+        self._init_io()
+
+    def _init_io(self):
+        """
+        Set up the connection to the robot: a ROS node that receives state estimates and sends servo commands.
+        Subclasses that don't talk to the real robot (e.g. the MuJoCo simulation in sim_env.py) override this,
+        together with _reset_board, _send_action and _get_obs.
+        """
+        if not rclpy.ok():
+            rclpy.init()
+        self.br = CvBridge()
 
         # Create our ROS node
         self.node = Node("cyberrunner_gym")

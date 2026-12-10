@@ -7,6 +7,12 @@ register(
     # max_episode_steps=6000,
 )
 
+# MuJoCo simulation with the same interface (see sim_env.py)
+register(
+    id="cyberrunner-sim-v0",
+    entry_point="cyberrunner_dreamer.sim_env:CyberrunnerSimGym",
+)
+
 # register(
 #    id='cyberrunner-ros-v1',
 #    entry_point='cyberrunner_dreamer.env:CyberrunnerGymV2',
