@@ -11,10 +11,17 @@ Differences from the real robot to keep in mind:
   collides the ball with the convex hull of the board mesh and the ball would otherwise roll over the holes.
 - The plate angles (alpha, beta) come straight from the simulated joints and the ball position is exact:
   no camera noise, no detection dropouts, no latency.
-- The real servos are driven by a current (torque) command, while the model uses velocity actuators: an action of
-  +/-1 commands +/-max_tilt_rate rad/s of tilt. The sign convention (+action[0] -> +alpha, +action[1] -> +beta)
-  follows the estimator's angle definitions, not measurements of the mounted motors, which don't exist yet.
-- The actuator gains, friction and masses in the model have not been fitted to the real robot.
+- As on the real robot, an action is a relative current command: +/-1 is +/-max_current mA of Goal Current
+  (200 mA, from CyberrunnerGym) for a current-controlled DYNAMIXEL XL330-M077-T. The model turns current into plate
+  torque with the datasheet torque constant, and this class applies the servo's speed-torque limit at 5 V each
+  physics step. Rotor inertia and gearbox friction are reflected to the plate as joint armature and frictionloss.
+  See the "tilt" default class and the custom numerics in cyberrunner.xml for the values and where they come from.
+- The knob mechanism's ratio (servo rotation per plate rotation, knob_ratio in the model) has not been measured,
+  and the rotor inertia and gearbox friction are estimates; masses come from the CAD geometry and nominal densities.
+  Nothing has been fitted to the real robot.
+- The sign convention (+action[0] -> +alpha, +action[1] -> +beta) follows the estimator's angle definitions, not
+  measurements of the mounted motors, which don't exist yet. The servo's internal current loop, the serial bus
+  and the camera add latency on the real robot that the simulation doesn't model.
 
 Requires the ROS environment to be sourced (for the path file in the package's share directory) and `mujoco`.
 The model file is found next to this package in the source tree (colcon --symlink-install), or set
@@ -55,7 +62,6 @@ class CyberrunnerSimGym(CyberrunnerGym):
         layout=cyberrunner_layout.cyberrunner_hard_layout,
         model_path=None,
         control_hz: float = 60.0,
-        max_tilt_rate: Optional[float] = None,
         hole_radius: float = 0.0075,
         start_noise: float = 0.002,
         render_image: bool = True,
@@ -67,7 +73,6 @@ class CyberrunnerSimGym(CyberrunnerGym):
             layout: The maze layout; its holes are used for hole detection
             model_path: The MJCF file to load (default: see default_model_path)
             control_hz: Rate of step() calls in simulated time (the real robot runs at ~55-60 Hz)
-            max_tilt_rate: Tilt rate in rad/s commanded by an action of +/-1 (default: the model's actuator limit)
             hole_radius: The ball falls into a hole when its centre is closer than this to the hole centre (m)
             start_noise: The start position is randomized by up to this much in x and y (m)
             render_image: Render the 64x64 ball subimage. Set False for a faster run with an all-black image
@@ -76,7 +81,6 @@ class CyberrunnerSimGym(CyberrunnerGym):
         # These are needed by _init_io, which CyberrunnerGym.__init__ calls at its end
         self.model_path = Path(model_path) if model_path is not None else default_model_path()
         self.control_hz = control_hz
-        self.max_tilt_rate = max_tilt_rate
         self.hole_radius = hole_radius
         self.start_noise = start_noise
         self.render_image = render_image
@@ -119,14 +123,27 @@ class CyberrunnerSimGym(CyberrunnerGym):
         self._ball_r = float(m.geom_size[m.body_geomadr[self._ball_id]][0])
         self._x_rot_qpos = m.jnt_qposadr[m.joint("x_rot").id]    # beta: rotation about +X
         self._y_rot_qpos = m.jnt_qposadr[m.joint("y_rot").id]    # alpha: rotation about -Y, so alpha = -y_rot
+        self._x_rot_dof = m.jnt_dofadr[m.joint("x_rot").id]
+        self._y_rot_dof = m.jnt_dofadr[m.joint("y_rot").id]
         self._act_alpha = m.actuator("tilt_x").id                # Drives y_rot
         self._act_beta = m.actuator("tilt_y").id                 # Drives x_rot
         self._cam_id = m.camera("ball_cam").id
 
-        # A velocity actuator settles at joint velocity = ctrl / gear
-        if self.max_tilt_rate is None:
-            self.max_tilt_rate = float(min(m.actuator_ctrlrange[self._act_alpha, 1] / m.actuator_gear[self._act_alpha, 0],
-                                           m.actuator_ctrlrange[self._act_beta, 1] / m.actuator_gear[self._act_beta, 0]))
+        # Servo parameters (XL330-M077-T datasheet values at 5 V, and the knob mechanism's ratio) from the model
+        def numeric(name):
+            return float(m.numeric(name).data[0])
+        self.knob_ratio = numeric("knob_ratio")
+        self.stall_current = numeric("xl330_stall_current")    # mA
+        self.no_load_speed = numeric("xl330_no_load_speed")    # rad/s at the servo shaft
+        self.current_limit = numeric("xl330_current_limit")    # mA
+        # Plate torque per mA in model units (g*cm^2/s^2; 1 N*m = 1e7): N*m/mA at the servo shaft, times the knob ratio
+        torque_per_ma = numeric("xl330_stall_torque") / self.stall_current * 1e7 * self.knob_ratio
+        for act in (self._act_alpha, self._act_beta):
+            if not np.isclose(m.actuator_gear[act, 0], torque_per_ma, rtol=0.01):
+                raise ValueError(f"Actuator gear {m.actuator_gear[act, 0]:.0f} in {self.model_path.name} does not match "
+                                 f"the drive parameters (expected {torque_per_ma:.0f}). Update the 'tilt' class.")
+        self._joint_dof = {self._act_alpha: self._y_rot_dof, self._act_beta: self._x_rot_dof}
+        self._current_cmd = np.zeros(m.nu)    # Goal Current per actuator (mA), in joint direction
 
         self._img_renderer = None
         if self.render_image:
@@ -135,20 +152,36 @@ class CyberrunnerSimGym(CyberrunnerGym):
     def _reset_board(self):
         """Level the board and put the ball (at rest) near the start of the path."""
         mujoco.mj_resetData(self.model, self.data)
+        self._current_cmd[:] = 0.0
         start = self.p.points[0] + self.np_random.uniform(-self.start_noise, self.start_noise, size=2)
         self.place_ball(start)
         self.in_hole = False
 
     def _send_action(self, action):
-        """Convert a relative action in [-1, 1]^2 to tilt rate commands for the velocity actuators."""
-        a = np.clip(np.asarray(action, dtype=np.float64), -1.0, 1.0) * self.max_tilt_rate
-        m, d = self.model, self.data
-        d.ctrl[self._act_alpha] = -a[0] * m.actuator_gear[self._act_alpha, 0]   # alpha = -y_rot
-        d.ctrl[self._act_beta] = a[1] * m.actuator_gear[self._act_beta, 0]
+        """Convert a relative action in [-1, 1]^2 to Goal Current commands (mA), as CyberrunnerGym does for the servos."""
+        i = np.clip(np.asarray(action, dtype=np.float64), -1.0, 1.0) * self.max_current
+        self._current_cmd[self._act_alpha] = -i[0]   # alpha = -y_rot
+        self._current_cmd[self._act_beta] = i[1]
+
+    def _apply_motor_limits(self):
+        """
+        Set the actuator currents: the commanded Goal Current, limited by what the servo can drive at its present speed.
+
+        In current control mode the servo drives the commanded current until the back-EMF leaves too little of the
+        5 V supply. The DC motor line through the datasheet's stall and no-load points gives the reachable range:
+        stall_current * (-1 - w / w0) <= i <= stall_current * (1 - w / w0), w being the servo shaft speed.
+        """
+        d = self.data
+        for act, dof in self._joint_dof.items():
+            w = d.qvel[dof] * self.knob_ratio / self.no_load_speed
+            hi = min(self.current_limit, self.stall_current * (1.0 - w))
+            lo = max(-self.current_limit, self.stall_current * (-1.0 - w))
+            d.ctrl[act] = min(max(self._current_cmd[act], lo), hi)
 
     def _get_obs(self):
         """Advance the simulation by one control period and return the (not yet normalized) observation."""
         for _ in range(self.n_substeps):
+            self._apply_motor_limits()
             mujoco.mj_step(self.model, self.data)
         mujoco.mj_forward(self.model, self.data)   # Bring positions up to date with the last integration step
 
@@ -224,6 +257,21 @@ class CyberrunnerSimGym(CyberrunnerGym):
     def beta(self) -> float:
         """Tilt of the short (y) axis in rad, about +X."""
         return float(self.data.qpos[self._x_rot_qpos])
+
+    @property
+    def alpha_rate(self) -> float:
+        """d(alpha)/dt in rad/s."""
+        return float(-self.data.qvel[self._y_rot_dof])
+
+    @property
+    def beta_rate(self) -> float:
+        """d(beta)/dt in rad/s."""
+        return float(self.data.qvel[self._x_rot_dof])
+
+    @property
+    def motor_currents(self) -> np.ndarray:
+        """The currents (mA) the servos drive at the moment, after the speed-torque limit: (alpha servo, beta servo)."""
+        return np.array([-self.data.ctrl[self._act_alpha], self.data.ctrl[self._act_beta]])
 
     @property
     def path_fraction(self) -> float:

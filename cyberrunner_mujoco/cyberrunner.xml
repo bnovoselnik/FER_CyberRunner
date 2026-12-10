@@ -30,7 +30,43 @@
         <default class="walls">
             <geom material="wall" density="1.04"/>  <!-- Approximate density of ABS plastic. Not sure what type of plastic the walls are made from. -->
         </default>
+
+        <!-- Tilt joints, each driven by a DYNAMIXEL XL330-M077-T on the labyrinth knob shaft (see the drive parameters below).
+             Model units: torque in g*cm^2/s^2 (1 N*m = 1e7), inertia in g*cm^2 (1 kg*m^2 = 1e7).
+             N = knob_ratio = 30 (servo shaft rotation per plate rotation, NOT MEASURED: see the custom numerics).
+             armature:     reflected rotor inertia, J_rotor * (gear_ratio * N)^2 = 0.2 g*cm^2 * (77.5 * 30)^2 = 1.08e6 g*cm^2
+                           (J_rotor ~0.2 g*cm^2 is an estimate for the XL330's cored motor, which ROBOTIS does not publish).
+                           It dominates the plate's own inertia (4.5e4 and 2.0e4 g*cm^2).
+             frictionloss: dry friction of the servo gearbox at the servo shaft, ~0.01 N*m (~5 % of the 0.215 N*m stall
+                           torque; estimate, not in the datasheet), times N: 0.3 N*m = 3e6 at the plate.
+             Joint limits: stiff (2 ms time constant) and critically damped, like the wooden frames hitting their stops,
+                           instead of MuJoCo's soft default, which let the plate overshoot by several degrees and bounce. -->
+        <default class="tilt">
+            <joint type="hinge" range="-8 8" limited="true" armature="1.08e6" frictionloss="3e6"
+                   solreflimit="0.002 1" solimplimit="0.99 0.999 0.0005 0.5 2"/>
+            <!-- ctrl is the servo's Goal Current in mA, limited to its Current Limit (1750 mA).
+                 gear: plate torque per mA = N * Kt * 1e-3 A/mA * 1e7 = 30 * 0.1463 * 1e4 = 43,880, with the datasheet torque
+                       constant at 5 V, Kt = 0.215 N*m / 1.47 A = 0.1463 N*m/A (servo output shaft, input current).
+                 The servo's speed-torque limit (it cannot hold the current once back-EMF eats the 5 V supply) depends
+                 on the joint velocity, so the simulation (cyberrunner_dreamer/sim_env.py) applies it to ctrl each step. -->
+            <motor ctrllimited="true" ctrlrange="-1750 1750" gear="43880"/>
+        </default>
     </default>
+
+    <!-- Drive parameters read by cyberrunner_dreamer/sim_env.py. XL330-M077-T values are from the ROBOTIS e-Manual
+         (https://emanual.robotis.com/docs/en/dxl/x/xl330-m077/), at the recommended 5.0 V supply.
+         If you change knob_ratio, also update armature, frictionloss and gear in the "tilt" class (sim_env.py checks gear). -->
+    <custom>
+        <numeric name="xl330_stall_torque" data="0.215"/>      <!-- N*m at 5.0 V -->
+        <numeric name="xl330_stall_current" data="1470"/>      <!-- mA at 5.0 V -->
+        <numeric name="xl330_no_load_speed" data="40.11"/>     <!-- rad/s at 5.0 V (383 rev/min) -->
+        <numeric name="xl330_gear_ratio" data="77.5"/>
+        <numeric name="xl330_current_limit" data="1750"/>      <!-- mA, Current Limit(38) default and maximum -->
+        <!-- Servo (knob) shaft rotation per plate rotation, through the labyrinth's own knob mechanism.
+             NOT MEASURED: 30 means a full knob turn tilts the plate by 12 degrees. Measure it by turning a knob
+             from stop to stop while reading the plate angle from the state estimator. -->
+        <numeric name="knob_ratio" data="30"/>
+    </custom>
 
     <option gravity="0 0 -980.665" timestep="0.0005" integrator="implicitfast"/>   <!-- Gravity units are cm/s^2 -->
 
@@ -59,7 +95,7 @@
             <geom type="cylinder" size="1.6" fromto="33.2 13.7 -5.0 35.2 13.7 -5.0" class="walls"/>
 
             <body name="middle_frame" childclass="frame" pos="1 1 -0.2">
-                <joint name="y_rot" type="hinge" axis="0 1 0" pos="15.6 0 -1.0" range="-8 8" limited="true" solimplimit="0.995 0.999 0.1 0.5 1"/>
+                <joint name="y_rot" class="tilt" axis="0 1 0" pos="15.6 0 -1.0"/>
 
                 <!-- Middle Frame -->
                 <geom type="box" pos="15.6 0.4 -1.0" size="15.6 0.4 1.0"/>
@@ -68,7 +104,7 @@
                 <geom type="box" pos="30.8 13.3 -1.0" size="0.4 12.5 1.0"/>
 
                 <body name="inner_frame" childclass="frame" pos="1.05 1 -0.1">
-                    <joint name="x_rot" type="hinge" axis="1 0 0" pos="0 12.3 -1.0" range="-8 8" limited="true" solimplimit="0.995 0.999 0.1 0.5 1"/>
+                    <joint name="x_rot" class="tilt" axis="1 0 0" pos="0 12.3 -1.0"/>
 
                     <!-- Inner Frame -->
                     <geom type="box" pos="14.55 0.4 -1.0" size="13.75 0.4 1.0"/>
@@ -100,7 +136,8 @@
     </worldbody>
 
     <actuator>
-        <velocity name="tilt_y" joint="x_rot" gear="1500" ctrllimited="true" ctrlrange="-4000 4000" kv="55"/>
-        <velocity name="tilt_x" joint="y_rot" gear="1500" ctrllimited="true" ctrlrange="-4000 4000" kv="55"/>
+        <!-- Current-controlled XL330-M077-T servos (Operating Mode 0), ctrl = Goal Current in mA. -->
+        <motor name="tilt_y" joint="x_rot" class="tilt"/>
+        <motor name="tilt_x" joint="y_rot" class="tilt"/>
     </actuator>
 </mujoco>

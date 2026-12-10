@@ -17,6 +17,7 @@ import argparse
 import time
 
 import gymnasium as gym
+import mujoco
 import numpy as np
 
 import cyberrunner_dreamer  # noqa: F401  (registers the environments)
@@ -25,16 +26,33 @@ BALL_ACCEL = 9.80665 * 5.0 / 7.0   # m/s^2 per unit sin(tilt) for a solid ball r
 
 
 class PathFollower:
-    """Velocity-tracking controller: path -> desired ball velocity -> desired plate angles -> tilt rate actions."""
+    """
+    Velocity-tracking controller: path -> desired ball velocity -> desired plate angles -> servo currents.
 
-    def __init__(self, env, speed=0.06, kv=6.0, k_tilt=15.0, lookahead=2, max_tilt_deg=4.0):
+    The inner loop is a PD controller on the plate angles with friction compensation. Its gains come from the model
+    (plate + reflected rotor inertia, torque per mA, gearbox friction) so that it keeps its bandwidth if the drive
+    parameters in cyberrunner.xml change.
+    """
+
+    def __init__(self, env, speed=0.06, kv=6.0, bandwidth=30.0, damping=0.9, lookahead=2, max_tilt_deg=4.0):
         self.env = env
         self.speed = speed            # Target ball speed along the path (m/s)
         self.kv = kv                  # Velocity error -> acceleration gain (1/s)
-        self.k_tilt = k_tilt          # Angle error -> tilt rate gain (1/s)
         self.lookahead = lookahead    # Which of the observation's path points to aim at (each is 12 mm further on)
         self.max_tilt = np.deg2rad(max_tilt_deg)
         self.prev_pos = None
+
+        # Plate angle loop, per axis (alpha, beta): current = J/g * (w^2 * error - 2 z w * rate) + friction compensation
+        m, d = env.model, env.data
+        mujoco.mj_forward(m, d)
+        M = np.zeros((m.nv, m.nv))
+        mujoco.mj_fullM(m, d, M)
+        dofs = np.array([env._y_rot_dof, env._x_rot_dof])
+        gear = m.actuator_gear[[env._act_alpha, env._act_beta], 0]       # Plate torque per mA
+        inertia_per_ma = M[dofs, dofs] / gear                             # mA per rad/s^2
+        self.kp = inertia_per_ma * bandwidth ** 2                         # mA/rad
+        self.kd = inertia_per_ma * 2.0 * damping * bandwidth              # mA/(rad/s)
+        self.friction_ma = m.dof_frictionloss[dofs] / gear                # mA that just overcomes the dry friction
 
     def reset(self):
         self.prev_pos = None
@@ -54,9 +72,11 @@ class PathFollower:
         acc = np.clip(self.kv * (v_des - vel) / BALL_ACCEL, -1.0, 1.0)
         angles_des = np.clip(-np.arcsin(acc), -self.max_tilt, self.max_tilt)
 
-        # Tilt toward the desired angles
-        rate = self.k_tilt * (angles_des - np.array([env.alpha, env.beta]))
-        return np.clip(rate / env.max_tilt_rate, -1.0, 1.0)
+        # Servo currents that drive the plate to the desired angles
+        error = angles_des - np.array([env.alpha, env.beta])
+        pd = self.kp * error - self.kd * np.array([env.alpha_rate, env.beta_rate])
+        current = pd + self.friction_ma * np.tanh(pd / self.friction_ma)
+        return np.clip(current / env.max_current, -1.0, 1.0)
 
 
 def main():
