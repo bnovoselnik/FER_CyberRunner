@@ -14,6 +14,7 @@ Policies:
     random  Uniform random actions.
 """
 import argparse
+import threading
 import time
 
 import gymnasium as gym
@@ -106,9 +107,12 @@ def main():
     policy = policies[args.policy]
 
     viewer = None
+    viewer_threads = []
     if not args.no_viewer:
         import mujoco.viewer
+        before = set(threading.enumerate())
         viewer = mujoco.viewer.launch_passive(env.model, env.data)
+        viewer_threads = [t for t in threading.enumerate() if t not in before]
         viewer.cam.lookat[:] = [16.6, 14.3, -2.0]
         viewer.cam.distance, viewer.cam.elevation, viewer.cam.azimuth = 55.0, -60.0, 90.0
 
@@ -146,7 +150,12 @@ def main():
                 time.sleep(1.0)   # Show the final state for a moment
     finally:
         if viewer is not None:
+            # close() only asks the viewer's render thread to stop. Wait until it has destroyed its window: exiting
+            # while it still draws makes glfw.terminate (run at exit) pull the window from under it, and the process
+            # then crashes or hangs on an X error (GLXBadDrawable).
             viewer.close()
+            for thread in viewer_threads:
+                thread.join(timeout=5.0)
         env.close()
 
     print("=" * 40)
