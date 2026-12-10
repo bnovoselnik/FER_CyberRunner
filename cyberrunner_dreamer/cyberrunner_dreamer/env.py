@@ -29,7 +29,8 @@ class CyberrunnerGym(gym.Env):
         num_wait_steps=30,
         reward_on_fail=0.0,
         reward_on_goal=0.5,
-        send_actions=True
+        send_actions=True,
+        max_missed_frames=5
     ):
         super().__init__()
 
@@ -67,6 +68,11 @@ class CyberrunnerGym(gym.Env):
         self.reward_on_goal = reward_on_goal    # Additional reward for reaching the goal state
 
         self.ball_detected = False              # Whether the ball was detected in the most recent observation
+        self.missed_frames = 0                  # Consecutive observations without the ball
+        # The episode ends after this many consecutive observations without the ball (a fall into a hole). Shorter
+        # gaps are detection misses (about 1 frame in 1600 on 2026-12-04, always single frames): the last
+        # observation is repeated and there is no progress reward. 5 frames is ~83 ms at 60 Hz.
+        self.max_missed_frames = max_missed_frames
 
         # Dynamixel Limits
         self.max_current = 200      # Max goal current to send to the servos
@@ -150,6 +156,7 @@ class CyberrunnerGym(gym.Env):
         self.progress = 0
         self.success = False
         self.ball_detected = False
+        self.missed_frames = 0
         self.off_path = False
         self.prev_path_pos = 0
 
@@ -233,6 +240,7 @@ class CyberrunnerGym(gym.Env):
 
         # Get the next observation
         obs = self._get_obs()
+        self.missed_frames = 0 if self.ball_detected else self.missed_frames + 1
 
         # Compute the progress along the path and the associated reward
         reward = self._get_reward(obs, action)
@@ -451,8 +459,9 @@ class CyberrunnerGym(gym.Env):
         reason = None
         is_terminal = True   # By default, any reason we detect is a terminal state
 
-        # Ball is not detected
-        if not self.ball_detected:
+        # Ball has not been detected for several frames (a single miss leaves the stale observation, off_path and
+        # prev_path_pos unchanged and the progress at 0, so none of the checks below triggers on it)
+        if self.missed_frames >= self.max_missed_frames:
             reason = "BALL NOT DETECTED"
 
         # We reached the goal

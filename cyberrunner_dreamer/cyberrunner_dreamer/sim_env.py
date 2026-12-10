@@ -9,8 +9,11 @@ and to the Dynamixel servos, it steps the MuJoCo model in cyberrunner_mujoco/cyb
 Differences from the real robot to keep in mind:
 - Falling into a hole is detected geometrically (ball centre within hole_radius of a hole centre), because MuJoCo
   collides the ball with the convex hull of the board mesh and the ball would otherwise roll over the holes.
-- The plate angles (alpha, beta) come straight from the simulated joints and the ball position is exact:
-  no camera noise, no detection dropouts, no latency.
+- Sensing is ideal by default: the observation is the exact, current ball position and plate angles. An optional
+  sensor model (obs_delay, action_delay, pos_noise, angle_noise, dropout_prob; REALISTIC_SENSING has values
+  measured on or estimated for the real robot) makes the observation what the state estimator would report:
+  delayed, noisy, and occasionally missing. As in CyberrunnerGym, everything the agent gets (states, path, ball
+  image) and the reward and termination are computed from that observation, not from the true state.
 - As on the real robot, an action is a relative current command: +/-1 is +/-max_current mA of Goal Current
   (200 mA, from CyberrunnerGym) for a current-controlled DYNAMIXEL XL330-M077-T. The model turns current into plate
   torque with the datasheet torque constant, and this class applies the servo's speed-torque limit at 5 V each
@@ -27,6 +30,7 @@ Requires the ROS environment to be sourced (for the path file in the package's s
 The model file is found next to this package in the source tree (colcon --symlink-install), or set
 CYBERRUNNER_MUJOCO_XML to its path.
 """
+import collections
 import os
 import time
 from pathlib import Path
@@ -50,6 +54,16 @@ def default_model_path() -> Path:
 
 
 class CyberrunnerSimGym(CyberrunnerGym):
+    # Sensor model that approximates the real robot (pass as gym.make("cyberrunner-sim-v0", **REALISTIC_SENSING)).
+    # Noise: robust standard deviation of the frame-to-frame jitter in the 2026-12-04 manual maze runs
+    #   (ball 0.10-0.12 mm, plate angles 0.04-0.05 deg).
+    # Delays: NOT MEASURED (needs the motors). obs_delay ~ half the auto exposure (<= 16.7 ms) + USB transfer of a
+    #   1920x1200 UYVY frame (~1 frame) + conversion + estimator (4.8 ms mean, measured) + ROS. action_delay ~ policy
+    #   + ROS + serial bus (1 Mbps) + the servo's current loop.
+    # Dropouts: 2 single-frame misses in ~3200 frames. CyberrunnerGym rides out gaps shorter than max_missed_frames.
+    REALISTIC_SENSING = dict(obs_delay=0.030, action_delay=0.010, pos_noise=0.0001, angle_noise=np.radians(0.05),
+                             dropout_prob=6e-4)
+
     # The model is in centimetres, the layout and observations in metres
     CM_PER_M = 100.0
     # The ball subimage covers 64 mm x 64 mm of the board at 1 px/mm, as in the real state estimator
@@ -65,6 +79,11 @@ class CyberrunnerSimGym(CyberrunnerGym):
         hole_radius: float = 0.0075,
         start_noise: float = 0.002,
         render_image: bool = True,
+        obs_delay: float = 0.0,
+        action_delay: float = 0.0,
+        pos_noise: float = 0.0,
+        angle_noise: float = 0.0,
+        dropout_prob: float = 0.0,
         **kwargs,
     ):
         """
@@ -76,6 +95,12 @@ class CyberrunnerSimGym(CyberrunnerGym):
             hole_radius: The ball falls into a hole when its centre is closer than this to the hole centre (m)
             start_noise: The start position is randomized by up to this much in x and y (m)
             render_image: Render the 64x64 ball subimage. Set False for a faster run with an all-black image
+            obs_delay: Age of the state an observation shows (s): camera exposure, transfer and state estimation
+            action_delay: Time from an action to the servos driving the new current (s)
+            pos_noise: Standard deviation of the measured ball position, per axis (m)
+            angle_noise: Standard deviation of the measured plate angles (rad)
+            dropout_prob: Probability that the ball is not detected in an observation (independently per frame). The
+                agent then gets the previous observation again; max_missed_frames misses in a row end the episode
             **kwargs: Passed on to CyberrunnerGym (num_rel_path, reward_on_fail, reward_on_goal, ...)
         """
         # These are needed by _init_io, which CyberrunnerGym.__init__ calls at its end
@@ -84,6 +109,11 @@ class CyberrunnerSimGym(CyberrunnerGym):
         self.hole_radius = hole_radius
         self.start_noise = start_noise
         self.render_image = render_image
+        self.obs_delay = obs_delay
+        self.action_delay = action_delay
+        self.pos_noise = pos_noise
+        self.angle_noise = angle_noise
+        self.dropout_prob = dropout_prob
         self.holes = np.asarray(layout["holes"], dtype=np.float64)
         self.in_hole = False
 
@@ -145,6 +175,14 @@ class CyberrunnerSimGym(CyberrunnerGym):
         self._joint_dof = {self._act_alpha: self._y_rot_dof, self._act_beta: self._x_rot_dof}
         self._current_cmd = np.zeros(m.nu)    # Goal Current per actuator (mA), in joint direction
 
+        # Sensor model: past joint positions for delayed observations (one per physics step), and actions in flight
+        self._obs_delay_steps = max(0, round(self.obs_delay / m.opt.timestep))
+        self._action_delay_steps = max(0, round(self.action_delay / m.opt.timestep))
+        self._qpos_history = collections.deque(maxlen=self._obs_delay_steps + 1)
+        self._pending_cmds = collections.deque()   # (physics step at which it takes effect, currents)
+        self._physics_step = 0
+        self._meas_data = mujoco.MjData(m)         # The (delayed) state an observation is made of
+
         self._img_renderer = None
         if self.render_image:
             self._img_renderer = mujoco.Renderer(m, self.SUBIMG_SIZE, self.SUBIMG_SIZE)
@@ -156,12 +194,21 @@ class CyberrunnerSimGym(CyberrunnerGym):
         start = self.p.points[0] + self.np_random.uniform(-self.start_noise, self.start_noise, size=2)
         self.place_ball(start)
         self.in_hole = False
+        self._pending_cmds.clear()
+        self._physics_step = 0
+        self._qpos_history.clear()
+        self._qpos_history.append(self.data.qpos.copy())   # Before the reset, the board was at rest in this state
 
     def _send_action(self, action):
         """Convert a relative action in [-1, 1]^2 to Goal Current commands (mA), as CyberrunnerGym does for the servos."""
         i = np.clip(np.asarray(action, dtype=np.float64), -1.0, 1.0) * self.max_current
-        self._current_cmd[self._act_alpha] = -i[0]   # alpha = -y_rot
-        self._current_cmd[self._act_beta] = i[1]
+        cmd = np.zeros_like(self._current_cmd)
+        cmd[self._act_alpha] = -i[0]   # alpha = -y_rot
+        cmd[self._act_beta] = i[1]
+        if self._action_delay_steps == 0:
+            self._current_cmd = cmd
+        else:
+            self._pending_cmds.append((self._physics_step + self._action_delay_steps, cmd))
 
     def _apply_motor_limits(self):
         """
@@ -180,20 +227,43 @@ class CyberrunnerSimGym(CyberrunnerGym):
 
     def _get_obs(self):
         """Advance the simulation by one control period and return the (not yet normalized) observation."""
+        m, d = self.model, self.data
         for _ in range(self.n_substeps):
+            while self._pending_cmds and self._pending_cmds[0][0] <= self._physics_step:
+                self._current_cmd = self._pending_cmds.popleft()[1]
             self._apply_motor_limits()
-            mujoco.mj_step(self.model, self.data)
-        mujoco.mj_forward(self.model, self.data)   # Bring positions up to date with the last integration step
+            mujoco.mj_step(m, d)
+            self._physics_step += 1
+            if self._obs_delay_steps:
+                self._qpos_history.append(d.qpos.copy())
+        mujoco.mj_forward(m, d)   # Bring positions up to date with the last integration step
 
-        ball_xy = self.ball_position()
-        states = np.array([self.alpha, self.beta, ball_xy[0], ball_xy[1]])
-        self.in_hole = bool(len(self.holes)) and \
-            bool(np.min(np.linalg.norm(self.holes - ball_xy, axis=1)) < self.hole_radius)
+        # The state the camera saw obs_delay ago
+        if self._obs_delay_steps:
+            seen = self._meas_data
+            seen.qpos[:] = self._qpos_history[0]
+            mujoco.mj_kinematics(m, seen)
+        else:
+            seen = d
+        ball_xy = self._ball_in_board_frame(seen)[:2] / self.CM_PER_M
+        angles = np.array([-seen.qpos[self._y_rot_qpos], seen.qpos[self._x_rot_qpos]])
 
         # The real environment reports the ball as missing once it drops into a hole
-        self.ball_detected = not self.in_hole
-        rel_path = self.p.get_rel_path(states[2:], self.num_rel_path, 60).flatten()
-        self.obs = {"states": states, "goal": rel_path, "image": self._ball_subimage(ball_xy)}
+        self.in_hole = bool(len(self.holes)) and \
+            bool(np.min(np.linalg.norm(self.holes - ball_xy, axis=1)) < self.hole_radius)
+        dropout = self.steps > 0 and self.dropout_prob > 0 and self.np_random.random() < self.dropout_prob
+        self.ball_detected = not (self.in_hole or dropout)
+
+        if self.ball_detected:
+            # What the state estimator reports
+            if self.pos_noise:
+                ball_xy = ball_xy + self.np_random.normal(0.0, self.pos_noise, size=2)
+            if self.angle_noise:
+                angles = angles + self.np_random.normal(0.0, self.angle_noise, size=2)
+            states = np.array([angles[0], angles[1], ball_xy[0], ball_xy[1]])
+            rel_path = self.p.get_rel_path(states[2:], self.num_rel_path, 60).flatten()
+            self.obs = {"states": states, "goal": rel_path, "image": self._ball_subimage(ball_xy, seen)}
+        # Like CyberrunnerGym, keep the last observation when the ball isn't detected (the episode ends anyway)
         return self.obs.copy()
 
     # ------------------------------------------------------------------------------------------------------------------
@@ -210,6 +280,7 @@ class CyberrunnerSimGym(CyberrunnerGym):
         self.progress = 0
         self.success = False
         self.off_path = False
+        self.missed_frames = 0
 
         self._reset_board()
         obs = self._get_obs()
@@ -250,12 +321,12 @@ class CyberrunnerSimGym(CyberrunnerGym):
 
     @property
     def alpha(self) -> float:
-        """Tilt of the long (x) axis in rad, about -Y."""
+        """True tilt of the long (x) axis now, in rad, about -Y."""
         return float(-self.data.qpos[self._y_rot_qpos])
 
     @property
     def beta(self) -> float:
-        """Tilt of the short (y) axis in rad, about +X."""
+        """True tilt of the short (y) axis now, in rad, about +X."""
         return float(self.data.qpos[self._x_rot_qpos])
 
     @property
@@ -278,13 +349,14 @@ class CyberrunnerSimGym(CyberrunnerGym):
         """How far along the path the ball has got (0 to 1), or 0 when off the path."""
         return max(0, int(self.prev_path_pos)) / (self.p.num_points - 1)
 
-    def _ball_in_board_frame(self) -> np.ndarray:
+    def _ball_in_board_frame(self, d=None) -> np.ndarray:
         """Ball centre in the board body frame (cm). Origin: lower-left corner of the playing surface."""
-        R = self.data.xmat[self._board_id].reshape(3, 3)
-        return R.T @ (self.data.xpos[self._ball_id] - self.data.xpos[self._board_id])
+        d = self.data if d is None else d
+        R = d.xmat[self._board_id].reshape(3, 3)
+        return R.T @ (d.xpos[self._ball_id] - d.xpos[self._board_id])
 
     def ball_position(self) -> np.ndarray:
-        """Ball (x, y) in metres, in the layout frame used by the path and the observations."""
+        """True ball (x, y) now, in metres, in the layout frame used by the path and the observations."""
         return self._ball_in_board_frame()[:2] / self.CM_PER_M
 
     def place_ball(self, xy, velocity=(0.0, 0.0)):
@@ -299,12 +371,15 @@ class CyberrunnerSimGym(CyberrunnerGym):
         d.qvel[self._ball_qvel:self._ball_qvel + 3] = R @ np.array([velocity[0], velocity[1], 0.0]) * self.CM_PER_M
         mujoco.mj_forward(m, d)
 
-    def _ball_subimage(self, ball_xy) -> np.ndarray:
-        """A 64x64 grayscale top view of the board around the ball (1 px/mm, +x right, +y up), like the estimator's."""
+    def _ball_subimage(self, ball_xy, d=None) -> np.ndarray:
+        """
+        A 64x64 grayscale top view of the board around ball_xy (1 px/mm, +x right, +y up), like the estimator's,
+        which crops it around the detected ball position. d: the state to render (default: the current one).
+        """
         if self._img_renderer is None:
             return np.zeros((self.SUBIMG_SIZE, self.SUBIMG_SIZE, 1), dtype=np.uint8)
 
-        m, d = self.model, self.data
+        m, d = self.model, (self.data if d is None else d)
         m.cam_pos[self._cam_id] = [ball_xy[0] * self.CM_PER_M, ball_xy[1] * self.CM_PER_M, self.SUBIMG_CAM_HEIGHT]
         mujoco.mj_camlight(m, d)   # Recompute the camera pose from the updated cam_pos
 

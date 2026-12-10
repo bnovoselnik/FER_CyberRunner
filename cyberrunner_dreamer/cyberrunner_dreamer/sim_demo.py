@@ -5,11 +5,12 @@ Run the MuJoCo CyberRunner simulation (sim_env.py) with a simple controller, opt
     ~/cyberrunner_ws/virtual_env/bin/python -m cyberrunner_dreamer.sim_demo                 # path follower, in the viewer
     ~/cyberrunner_ws/virtual_env/bin/python -m cyberrunner_dreamer.sim_demo --policy random
     ~/cyberrunner_ws/virtual_env/bin/python -m cyberrunner_dreamer.sim_demo --no-viewer --episodes 5
+    ~/cyberrunner_ws/virtual_env/bin/python -m cyberrunner_dreamer.sim_demo --realistic     # delayed, noisy sensing
 
 Policies:
     follow  A hand-written path follower: steer the ball's velocity toward a point a little way ahead on the path.
-            It uses the true ball position and plate angles, so it is a reference for what the simulated task
-            needs, not a controller for the real robot.
+            It sees what an agent sees: the observed ball position and plate angles (delayed and noisy with
+            --realistic), with velocities by finite differences. Its gains are tuned for ideal sensing.
     zero    No action (the board stays roughly level).
     random  Uniform random actions.
 """
@@ -42,6 +43,7 @@ class PathFollower:
         self.lookahead = lookahead    # Which of the observation's path points to aim at (each is 12 mm further on)
         self.max_tilt = np.deg2rad(max_tilt_deg)
         self.prev_pos = None
+        self.prev_angles = None
 
         # Plate angle loop, per axis (alpha, beta): current = J/g * (w^2 * error - 2 z w * rate) + friction compensation
         m, d = env.model, env.data
@@ -57,12 +59,16 @@ class PathFollower:
 
     def reset(self):
         self.prev_pos = None
+        self.prev_angles = None
 
     def __call__(self, obs):
+        # The latest observation before normalization: what the (simulated) state estimator reported
         env = self.env
-        pos = env.ball_position()
+        states = env.obs["states"]
+        angles, pos = states[:2], states[2:4]
         vel = np.zeros(2) if self.prev_pos is None else (pos - self.prev_pos) / env.dt
-        self.prev_pos = pos
+        rate = np.zeros(2) if self.prev_angles is None else (angles - self.prev_angles) / env.dt
+        self.prev_pos, self.prev_angles = pos, angles
 
         # Desired velocity: toward a point ahead on the path, slowing down when it is close
         target = env.obs["goal"].reshape(-1, 2)[self.lookahead]   # Relative to the ball (m), before normalization
@@ -74,8 +80,7 @@ class PathFollower:
         angles_des = np.clip(-np.arcsin(acc), -self.max_tilt, self.max_tilt)
 
         # Servo currents that drive the plate to the desired angles
-        error = angles_des - np.array([env.alpha, env.beta])
-        pd = self.kp * error - self.kd * np.array([env.alpha_rate, env.beta_rate])
+        pd = self.kp * (angles_des - angles) - self.kd * rate
         current = pd + self.friction_ma * np.tanh(pd / self.friction_ma)
         return np.clip(current / env.max_current, -1.0, 1.0)
 
@@ -89,12 +94,16 @@ def main():
     parser.add_argument("--speed", type=float, default=1.0, help="Playback speed in the viewer (1.0 = real time)")
     parser.add_argument("--layout", action="store_true", help="Also show the 2D layout view of CyberrunnerGym")
     parser.add_argument("--ball-image", action="store_true", help="Also show the 64x64 ball image the agent sees")
+    parser.add_argument("--realistic", action="store_true",
+                        help="Delayed, noisy sensing like the real robot (CyberrunnerSimGym.REALISTIC_SENSING)")
     args = parser.parse_args()
 
+    from cyberrunner_dreamer.sim_env import CyberrunnerSimGym
     env = gym.make(
         "cyberrunner_dreamer:cyberrunner-sim-v0",
         render_mode="human" if args.layout else None,
         render_image=args.ball_image or args.policy != "follow",
+        **(CyberrunnerSimGym.REALISTIC_SENSING if args.realistic else {}),
     ).unwrapped
 
     rng = np.random.default_rng(args.seed)
