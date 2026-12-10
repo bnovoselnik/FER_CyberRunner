@@ -6,11 +6,16 @@ Run the MuJoCo CyberRunner simulation (sim_env.py) with a simple controller, opt
     ~/cyberrunner_ws/virtual_env/bin/python -m cyberrunner_dreamer.sim_demo --policy random
     ~/cyberrunner_ws/virtual_env/bin/python -m cyberrunner_dreamer.sim_demo --no-viewer --episodes 5
     ~/cyberrunner_ws/virtual_env/bin/python -m cyberrunner_dreamer.sim_demo --realistic     # delayed, noisy sensing
+    ~/cyberrunner_ws/virtual_env/bin/python -m cyberrunner_dreamer.sim_demo --obs-delay 30 --pos-noise 0.1
+    ~/cyberrunner_ws/virtual_env/bin/python -m cyberrunner_dreamer.sim_demo --realistic --obs-delay 15
+
+Sensing: ideal unless --realistic or a sensor option is given. The sensor options set one part of the sensor model
+each (the others stay ideal), or, with --realistic, replace that part of the preset.
 
 Policies:
     follow  A hand-written path follower: steer the ball's velocity toward a point a little way ahead on the path.
             It sees what an agent sees: the observed ball position and plate angles (delayed and noisy with
-            --realistic), with velocities by finite differences. Its gains are tuned for ideal sensing.
+            --realistic or the sensor options), with velocities by finite differences. Its gains are tuned for ideal sensing.
     zero    No action (the board stays roughly level).
     random  Uniform random actions.
 """
@@ -94,16 +99,37 @@ def main():
     parser.add_argument("--speed", type=float, default=1.0, help="Playback speed in the viewer (1.0 = real time)")
     parser.add_argument("--layout", action="store_true", help="Also show the 2D layout view of CyberrunnerGym")
     parser.add_argument("--ball-image", action="store_true", help="Also show the 64x64 ball image the agent sees")
-    parser.add_argument("--realistic", action="store_true",
-                        help="Delayed, noisy sensing like the real robot (CyberrunnerSimGym.REALISTIC_SENSING)")
+    sensing = parser.add_argument_group("sensor model")
+    sensing.add_argument("--realistic", action="store_true",
+                         help="Delayed, noisy sensing like the real robot (CyberrunnerSimGym.REALISTIC_SENSING)")
+    sensing.add_argument("--obs-delay", type=float, metavar="MS", help="Age of each observation (ms)")
+    sensing.add_argument("--action-delay", type=float, metavar="MS", help="Delay from an action to the servos (ms)")
+    sensing.add_argument("--pos-noise", type=float, metavar="MM", help="Ball position noise, std per axis (mm)")
+    sensing.add_argument("--angle-noise", type=float, metavar="DEG", help="Plate angle noise, std (degrees)")
+    sensing.add_argument("--dropout", type=float, metavar="P",
+                         help="Probability that a frame misses the ball (0-1); 5 misses in a row end the episode")
     args = parser.parse_args()
 
     from cyberrunner_dreamer.sim_env import CyberrunnerSimGym
+    sensor = dict(CyberrunnerSimGym.REALISTIC_SENSING) if args.realistic else {}
+    for name, flag, value, to_si in [("obs_delay", "--obs-delay", args.obs_delay, 1e-3),
+                                     ("action_delay", "--action-delay", args.action_delay, 1e-3),
+                                     ("pos_noise", "--pos-noise", args.pos_noise, 1e-3),
+                                     ("angle_noise", "--angle-noise", args.angle_noise, np.pi / 180),
+                                     ("dropout_prob", "--dropout", args.dropout, 1.0)]:
+        if value is not None:
+            if value < 0 or (name == "dropout_prob" and value > 1):
+                parser.error(f"{flag} must be {'between 0 and 1' if name == 'dropout_prob' else '>= 0'}, got {value:g}")
+            sensor[name] = value * to_si
+    s = {k: sensor.get(k, 0.0) for k in ("obs_delay", "action_delay", "pos_noise", "angle_noise", "dropout_prob")}
+    print(f"Sensing: obs delay {1e3 * s['obs_delay']:g} ms, action delay {1e3 * s['action_delay']:g} ms, "
+          f"position noise {1e3 * s['pos_noise']:g} mm, angle noise {np.degrees(s['angle_noise']):g} deg, "
+          f"dropout {s['dropout_prob']:g}" + ("" if sensor else " (ideal)"))
     env = gym.make(
         "cyberrunner_dreamer:cyberrunner-sim-v0",
         render_mode="human" if args.layout else None,
         render_image=args.ball_image or args.policy != "follow",
-        **(CyberrunnerSimGym.REALISTIC_SENSING if args.realistic else {}),
+        **sensor,
     ).unwrapped
 
     rng = np.random.default_rng(args.seed)
