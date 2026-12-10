@@ -8,6 +8,7 @@ Changes in this fork, on top of STAC_CyberRunner:
 - Guided OpenCV camera calibration (`cyberrunner_camera/scripts/calibrate_camera.py`) that writes the state estimator's calibration file.
 - Ball HSV thresholds recalibrated for the new camera.
 - MuJoCo simulation environment `cyberrunner-sim-v0` (`CyberrunnerSimGym`) with the interface of the real robot, current-controlled XL330-M077-T servo model, optional sensor model (delay, noise, dropouts) and a viewer demo (`sim_demo`).
+- DreamerV3 training in the simulation (`ros2 run cyberrunner_dreamer train_sim`, config `cyberrunner_sim`).
 - `CyberrunnerGym` ends an episode only after `max_missed_frames` (5) consecutive frames without a ball detection.
 - Documentation updated for this fork.
 

@@ -1,6 +1,10 @@
 Train
 =====
 
+!!! note "GPU"
+
+    `train` uses the `large` DreamerV3 model, which needs more than 4 GB of GPU memory (see [Requirements](index.md#requirements)).
+
 1. Open four terminal windows. For each, navigate to the CyberRunner workspace and source the workspace.
 
         cd ~/cyberrunner_ws
@@ -39,4 +43,4 @@ The launch file takes the arguments `video_dev:=/dev/video0` and `servo_dev:=/de
 
 !!! note "Note"
 
-    Training runs on the real robot (`cyberrunner-ros-v0`). The [simulation](07_simulation.md) has the same interface, but the training scripts don't use it yet.
+    These steps train on the real robot (`cyberrunner-ros-v0`). To train in the MuJoCo simulation instead, without the robot, see [Training in the simulation](07_simulation.md#training-in-the-simulation).

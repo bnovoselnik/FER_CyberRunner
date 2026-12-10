@@ -118,6 +118,11 @@ cyberrunner:
   decoder: {mlp_keys: 'states|goal$', cnn_keys: 'image'}
   wrapper: {length: 3000}
 
+# Use on top of 'cyberrunner' to train in the MuJoCo simulation (see cyberrunner_dreamer/train_sim.py)
+cyberrunner_sim:
+  task: "gym_cyberrunner_dreamer:cyberrunner-sim-v0"
+  envs: {amount: 1, parallel: none}   # In-process, so that environments registered at runtime are found
+
 minecraft:
 
   task: minecraft_diamond

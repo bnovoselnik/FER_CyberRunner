@@ -6,10 +6,11 @@ CyberRunner includes a MuJoCo simulation of the labyrinth. You can use it to try
 * `cyberrunner_mujoco/` holds the MuJoCo model: the board, walls, frame, ball and the two tilt servos.
 * `cyberrunner_dreamer/cyberrunner_dreamer/sim_env.py` defines `CyberrunnerSimGym`, a Gymnasium environment registered as `cyberrunner-sim-v0`. It subclasses the real robot's environment (`CyberrunnerGym`, `cyberrunner-ros-v0`) and replaces only the connection to the robot. The observation and action spaces, path, reward and termination are the same as on the robot.
 * `cyberrunner_dreamer/cyberrunner_dreamer/sim_demo.py` runs the simulated environment in the MuJoCo viewer with a simple controller.
+* `cyberrunner_dreamer/cyberrunner_dreamer/train_sim.py` trains DreamerV3 in the simulation.
 
 !!! note "Note"
 
-    The training scripts still use the real robot. The simulation is not fitted to the real robot yet (see [Limitations](#limitations)).
+    The simulation is not fitted to the real robot yet (see [Limitations](#limitations)).
 
 ## Installation
 
@@ -58,6 +59,36 @@ By default, sensing is ideal: each observation holds the exact, current ball pos
     ~/cyberrunner_ws/virtual_env/bin/python -m cyberrunner_dreamer.sim_demo --realistic --obs-delay 15
 
 The noise and dropout values were measured from manual runs on the robot. The delays are estimates, because the motors were not mounted yet. The path follower's gains are tuned for ideal sensing, and it fails with the full `--realistic` preset.
+
+## Training in the simulation
+
+`train_sim` trains DreamerV3 in the simulated environment, with the same settings as `train` on the robot: the `cyberrunner` and `large` configs, a train ratio of 128 and a replay buffer of 10⁶ steps. As on the robot, the agent plays one episode and then trains on the replay buffer before the next one. The simulation doesn't run in real time; it waits for the agent. A slower GPU makes training take longer, but it doesn't change what the agent experiences.
+
+    source /opt/ros/jazzy/setup.bash
+    source ~/cyberrunner_ws/install/setup.bash
+    ros2 run cyberrunner_dreamer train_sim --realistic
+
+It takes the [sensor options](#sensor-model) of the demo; without them, sensing is ideal. Its other options are:
+
+| Option | Meaning |
+| --- | --- |
+| `--logdir DIR` | Log directory. The default is `~/cyberrunner_logs/sim/<date and time>`. Give an existing one to continue that run from its checkpoint. |
+| `--size small\|medium\|large` | DreamerV3 model size (default `large`, as on the robot) |
+| `--train-ratio R` | Replayed steps trained on per environment step (default 128, as on the robot) |
+| `--steps N` | Stop after N environment steps (default: no limit) |
+| `--seed S` | Random seed |
+
+Options that `train_sim` doesn't know are passed on to DreamerV3, e.g. `--batch_size 8`. The sensor settings are saved in the log directory as `sim_env.json`, and continuing a run with different ones is refused.
+
+!!! note "GPU memory"
+
+    The `large` model needs more than 4 GB of GPU memory to train; on a 4 GB GTX 1650 it fails with `RESOURCE_EXHAUSTED`. Use `--size small` on such a GPU. There, a training step of the small model takes about 1.6 s, so at a train ratio of 128 the simulation advances by about 18,000 steps per hour. The first training step also compiles the model, which takes a few minutes. A lower `--train-ratio` trains faster per environment step, but the results are then less comparable with training on the robot.
+
+Follow the training with TensorBoard:
+
+    tensorboard --logdir ~/cyberrunner_logs/sim
+
+`episode/score` is the reward per episode, and `stats/sum_log_reward` is the progress reward. The environment also prints each episode's end reason (goal, hole, off the path, not detected, or the 3000-step limit) in the terminal.
 
 ## Using the environment in code
 

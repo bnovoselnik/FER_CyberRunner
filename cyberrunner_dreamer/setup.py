@@ -29,6 +29,7 @@ setup(
             "train_parallel = cyberrunner_dreamer.train_parallel:main",
             "test = cyberrunner_dreamer.test_motors:main",
             "eval = cyberrunner_dreamer.eval:main",
+            "train_sim = cyberrunner_dreamer.train_sim:main",
         ],
     },
 )

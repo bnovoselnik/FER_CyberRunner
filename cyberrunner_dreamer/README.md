@@ -10,10 +10,11 @@ The Gymnasium environments and the DreamerV3 training scripts for CyberRunner.
 | `cyberrunner_dreamer/path.py`, `data/path_0002_hard.pkl` | The path through the maze, used for progress, reward and cheating detection. |
 | `cyberrunner_dreamer/cyberrunner_layout.py`, `layout_renderer.py` | The maze layout and the 2D layout view. |
 | `cyberrunner_dreamer/train.py`, `train_parallel.py`, `eval.py` | Training and evaluation with DreamerV3 on the real robot. |
+| `cyberrunner_dreamer/train_sim.py` | Training with DreamerV3 in the simulation. |
 | `cyberrunner_dreamer/test_motors.py` | Drives one axis of the real robot at full current and prints the plate's tilt rate. It still uses the old Gym `reset`/`step` return values. |
 | `launch/train_launch.xml` | Starts the camera, state estimation, Dynamixel and training nodes. |
 
-Executables: `ros2 run cyberrunner_dreamer train`, `train_parallel`, `eval` and `test`. The simulation demo runs as a module:
+Executables: `ros2 run cyberrunner_dreamer train`, `train_sim`, `train_parallel`, `eval` and `test`. The simulation demo runs as a module:
 
 ```bash
 source /opt/ros/jazzy/setup.bash && source ~/cyberrunner_ws/install/setup.bash

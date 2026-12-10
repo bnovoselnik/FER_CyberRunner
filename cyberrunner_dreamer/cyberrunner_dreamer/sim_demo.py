@@ -28,6 +28,7 @@ import mujoco
 import numpy as np
 
 import cyberrunner_dreamer  # noqa: F401  (registers the environments)
+from cyberrunner_dreamer.sim_env import add_sensor_args, describe_sensing, sensor_kwargs_from_args
 
 BALL_ACCEL = 9.80665 * 5.0 / 7.0   # m/s^2 per unit sin(tilt) for a solid ball rolling without slipping
 
@@ -99,32 +100,11 @@ def main():
     parser.add_argument("--speed", type=float, default=1.0, help="Playback speed in the viewer (1.0 = real time)")
     parser.add_argument("--layout", action="store_true", help="Also show the 2D layout view of CyberrunnerGym")
     parser.add_argument("--ball-image", action="store_true", help="Also show the 64x64 ball image the agent sees")
-    sensing = parser.add_argument_group("sensor model")
-    sensing.add_argument("--realistic", action="store_true",
-                         help="Delayed, noisy sensing like the real robot (CyberrunnerSimGym.REALISTIC_SENSING)")
-    sensing.add_argument("--obs-delay", type=float, metavar="MS", help="Age of each observation (ms)")
-    sensing.add_argument("--action-delay", type=float, metavar="MS", help="Delay from an action to the servos (ms)")
-    sensing.add_argument("--pos-noise", type=float, metavar="MM", help="Ball position noise, std per axis (mm)")
-    sensing.add_argument("--angle-noise", type=float, metavar="DEG", help="Plate angle noise, std (degrees)")
-    sensing.add_argument("--dropout", type=float, metavar="P",
-                         help="Probability that a frame misses the ball (0-1); 5 misses in a row end the episode")
+    add_sensor_args(parser)
     args = parser.parse_args()
 
-    from cyberrunner_dreamer.sim_env import CyberrunnerSimGym
-    sensor = dict(CyberrunnerSimGym.REALISTIC_SENSING) if args.realistic else {}
-    for name, flag, value, to_si in [("obs_delay", "--obs-delay", args.obs_delay, 1e-3),
-                                     ("action_delay", "--action-delay", args.action_delay, 1e-3),
-                                     ("pos_noise", "--pos-noise", args.pos_noise, 1e-3),
-                                     ("angle_noise", "--angle-noise", args.angle_noise, np.pi / 180),
-                                     ("dropout_prob", "--dropout", args.dropout, 1.0)]:
-        if value is not None:
-            if value < 0 or (name == "dropout_prob" and value > 1):
-                parser.error(f"{flag} must be {'between 0 and 1' if name == 'dropout_prob' else '>= 0'}, got {value:g}")
-            sensor[name] = value * to_si
-    s = {k: sensor.get(k, 0.0) for k in ("obs_delay", "action_delay", "pos_noise", "angle_noise", "dropout_prob")}
-    print(f"Sensing: obs delay {1e3 * s['obs_delay']:g} ms, action delay {1e3 * s['action_delay']:g} ms, "
-          f"position noise {1e3 * s['pos_noise']:g} mm, angle noise {np.degrees(s['angle_noise']):g} deg, "
-          f"dropout {s['dropout_prob']:g}" + ("" if sensor else " (ideal)"))
+    sensor = sensor_kwargs_from_args(args, parser)
+    print(f"Sensing: {describe_sensing(sensor)}")
     env = gym.make(
         "cyberrunner_dreamer:cyberrunner-sim-v0",
         render_mode="human" if args.layout else None,

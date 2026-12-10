@@ -20,6 +20,9 @@ from typing import Optional
 class CyberrunnerGym(gym.Env):
     metadata = {"render_modes": ["human", "rgb_array"]}
 
+    # step() warns when it is called at fewer steps per second (wall-clock) than this; None disables the warning
+    min_step_rate: Optional[float] = 55.0
+
     def __init__(
         self,
         render_mode: Optional[str] = None,
@@ -285,8 +288,8 @@ class CyberrunnerGym(gym.Env):
         dur = now - self.start_time
         if dur > 1.0:   # Check our stepping speed every ~1 second
             steps_per_second = self.recent_steps / dur
-            if steps_per_second < 55.0:
-                print(f"WARNING: stepping slower than 55fps: {steps_per_second:0.2f} fps")
+            if self.min_step_rate is not None and steps_per_second < self.min_step_rate:
+                print(f"WARNING: stepping slower than {self.min_step_rate:g}fps: {steps_per_second:0.2f} fps")
 
             # Reset our count
             self.recent_steps = 0

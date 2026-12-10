@@ -53,6 +53,50 @@ def default_model_path() -> Path:
     return Path(__file__).resolve().parents[2] / "cyberrunner_mujoco" / "cyberrunner.xml"
 
 
+SENSOR_KEYS = ("obs_delay", "action_delay", "pos_noise", "angle_noise", "dropout_prob")
+
+
+def add_sensor_args(parser):
+    """Add the command-line options of the sensor model (--realistic, --obs-delay, ...) to an argparse parser."""
+    sensing = parser.add_argument_group("sensor model")
+    sensing.add_argument("--realistic", action="store_true",
+                         help="Delayed, noisy sensing like the real robot (CyberrunnerSimGym.REALISTIC_SENSING)")
+    sensing.add_argument("--obs-delay", type=float, metavar="MS", help="Age of each observation (ms)")
+    sensing.add_argument("--action-delay", type=float, metavar="MS", help="Delay from an action to the servos (ms)")
+    sensing.add_argument("--pos-noise", type=float, metavar="MM", help="Ball position noise, std per axis (mm)")
+    sensing.add_argument("--angle-noise", type=float, metavar="DEG", help="Plate angle noise, std (degrees)")
+    sensing.add_argument("--dropout", type=float, metavar="P",
+                         help="Probability that a frame misses the ball (0-1); 5 misses in a row end the episode")
+    return sensing
+
+
+def sensor_kwargs_from_args(args, parser) -> dict:
+    """
+    The CyberrunnerSimGym keyword arguments (SI units) for the options of add_sensor_args: the REALISTIC_SENSING
+    preset with --realistic, with each given option replacing its part. Invalid values end the program via parser.
+    """
+    sensor = dict(CyberrunnerSimGym.REALISTIC_SENSING) if args.realistic else {}
+    for name, flag, value, to_si in [("obs_delay", "--obs-delay", args.obs_delay, 1e-3),
+                                     ("action_delay", "--action-delay", args.action_delay, 1e-3),
+                                     ("pos_noise", "--pos-noise", args.pos_noise, 1e-3),
+                                     ("angle_noise", "--angle-noise", args.angle_noise, np.pi / 180),
+                                     ("dropout_prob", "--dropout", args.dropout, 1.0)]:
+        if value is not None:
+            if value < 0 or (name == "dropout_prob" and value > 1):
+                parser.error(f"{flag} must be {'between 0 and 1' if name == 'dropout_prob' else '>= 0'}, got {value:g}")
+            sensor[name] = value * to_si
+    return sensor
+
+
+def describe_sensing(sensor: dict) -> str:
+    """A one-line summary of sensor model keyword arguments, in ms, mm and degrees."""
+    s = {k: sensor.get(k, 0.0) for k in SENSOR_KEYS}
+    ideal = not any(s.values())
+    return (f"obs delay {1e3 * s['obs_delay']:g} ms, action delay {1e3 * s['action_delay']:g} ms, "
+            f"position noise {1e3 * s['pos_noise']:g} mm, angle noise {np.degrees(s['angle_noise']):g} deg, "
+            f"dropout {s['dropout_prob']:g}" + (" (ideal)" if ideal else ""))
+
+
 class CyberrunnerSimGym(CyberrunnerGym):
     # Sensor model that approximates the real robot (pass as gym.make("cyberrunner-sim-v0", **REALISTIC_SENSING)).
     # Noise: robust standard deviation of the frame-to-frame jitter in the 2026-12-04 manual maze runs
@@ -63,6 +107,9 @@ class CyberrunnerSimGym(CyberrunnerGym):
     # Dropouts: 2 single-frame misses in ~3200 frames. CyberrunnerGym rides out gaps shorter than max_missed_frames.
     REALISTIC_SENSING = dict(obs_delay=0.030, action_delay=0.010, pos_noise=0.0001, angle_noise=np.radians(0.05),
                              dropout_prob=6e-4)
+
+    # Simulated time doesn't depend on how fast step() is called, so CyberrunnerGym's 55 Hz warning doesn't apply
+    min_step_rate = None
 
     # The model is in centimetres, the layout and observations in metres
     CM_PER_M = 100.0
@@ -290,7 +337,7 @@ class CyberrunnerSimGym(CyberrunnerGym):
         obs["progress"] = np.asarray([1 + self.prev_path_pos], dtype=np.float32)
         obs["log_reward"] = np.array([0], dtype=np.float32)
 
-        # CyberrunnerGym.step warns if it is called at under 55 Hz of wall-clock time; start its window now
+        # Used by CyberrunnerGym.step to measure the step rate
         self.recent_steps = 0
         self.start_time = time.time()
 
