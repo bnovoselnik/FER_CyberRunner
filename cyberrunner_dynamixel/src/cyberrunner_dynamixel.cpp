@@ -5,8 +5,10 @@
 #include <unistd.h>
 #include <unistd.h>
 #include <string.h>
+#include <algorithm>
 #include <cmath>
 
+#include <atomic>
 #include <chrono>
 #include <thread>
 
@@ -32,27 +34,75 @@
 const char* port = "/dev/ttyUSB0";
 rclcpp::Node::SharedPtr node;
 rclcpp::CallbackGroup::SharedPtr se_callback_group;
-double alpha, beta;   // Board angles
+std::atomic<double> alpha, beta;    // Board angles
+
+using Clock = std::chrono::steady_clock;
+std::atomic<Clock::time_point> last_estimate_time;  // When the latest valid board angles arrived
+
+// The motors stop by themselves after 200 ms without packets (see BUS_WATCHDOG_TIMEOUT in dynamixel_controller.cpp),
+// so the node repeats the latest currents when there is nothing new to send. If the commands themselves stop
+// arriving, it sets the currents to 0.
+const auto KEEPALIVE_PERIOD = std::chrono::milliseconds(50);
+const auto COMMAND_TIMEOUT = std::chrono::milliseconds(500);
+bool motors_ready = false;
+int16_t last_currents[2] = {0, 0};
+Clock::time_point last_command_time;    // When the latest command message arrived
+Clock::time_point last_send_time;       // When we last sent currents to the motors
+
+
+void send_currents(int16_t current_1, int16_t current_2)
+{
+    uint8_t dynamixel_ids[2] = {DYNAMIXEL_ID_1, DYNAMIXEL_ID_2};
+    last_currents[0] = current_1;
+    last_currents[1] = current_2;
+    dynamixel_set_goal_current(2, dynamixel_ids, last_currents);
+    last_send_time = Clock::now();
+}
+
+
+// Send the currents and hold them for the given time, keeping the bus watchdog from triggering
+void hold_currents(int16_t current_1, int16_t current_2, std::chrono::milliseconds duration)
+{
+    const auto end = Clock::now() + duration;
+    do {
+        send_currents(current_1, current_2);
+        std::this_thread::sleep_for(std::min<Clock::duration>(KEEPALIVE_PERIOD, std::max(end - Clock::now(), Clock::duration::zero())));
+    } while (rclcpp::ok() && Clock::now() < end);
+}
+
+
+// Timer callback. It shares the default (mutually exclusive) callback group with the commands and services,
+// so it never uses the serial port at the same time as they do.
+void keep_alive()
+{
+    if (!motors_ready)
+        return;
+    const auto now = Clock::now();
+    if ((last_currents[0] != 0 || last_currents[1] != 0) && now - last_command_time > COMMAND_TIMEOUT)
+    {
+        printf("No command for %d ms: setting the motor currents to 0.\n", static_cast<int>(COMMAND_TIMEOUT.count()));
+        send_currents(0, 0);
+    }
+    else if (now - last_send_time >= KEEPALIVE_PERIOD)
+        send_currents(last_currents[0], last_currents[1]);
+}
 
 
 void set_dynamixel_current(const cyberrunner_interfaces::msg::DynamixelVel::SharedPtr msg)
 {
-    // Dynamixel ids
-    uint8_t dynamixel_ids[2];
-    dynamixel_ids[0] = DYNAMIXEL_ID_1;
-    dynamixel_ids[1] = DYNAMIXEL_ID_2;
-
-    // Moving currents from message
-    int16_t currents[2];
-    currents[0] = msg->vel_1;
-    currents[1] = msg->vel_2;
-
-    dynamixel_set_goal_current(2, dynamixel_ids, currents);
+    last_command_time = Clock::now();
+    send_currents(msg->vel_1, msg->vel_2);
 }
 
 
 void set_board_angles(const cyberrunner_interfaces::msg::StateEstimateSub::SharedPtr msg)
 {
+    // Ignore invalid estimates; reset_board notices when valid ones stop arriving
+    if (!std::isfinite(msg->state.alpha) || !std::isfinite(msg->state.beta))
+        return;
+
+    last_estimate_time = Clock::now();
+
     // Store the board angles (in degrees) from the message
     alpha = msg->state.alpha * (180.0 / M_PI);
     beta = msg->state.beta * (180.0 / M_PI);
@@ -72,6 +122,11 @@ void reset_board(const std::shared_ptr<cyberrunner_interfaces::srv::DynamixelRes
     double goal_beta = -5.0;
     double tol = 0.5;
     int reset_speed = 80;
+    const auto timeout = std::chrono::milliseconds(4000);           // For the whole reset; env.py waits 5 s for it
+    const auto max_estimate_age = std::chrono::milliseconds(300);   // Stop when the board angles are older than this
+    double max_wrong_way = 2.0;     // Stop when an angle gets this much (deg) further from its goal than it was
+    const auto deadline = Clock::now() + timeout;
+    response->success = 0;
 
     // Initialize the board angles to NaN to detect when we've started receiving state estimation updates
     alpha = std::nan("");
@@ -85,21 +140,42 @@ void reset_board(const std::shared_ptr<cyberrunner_interfaces::srv::DynamixelRes
 
     // Wait for state estimation messages to start being received
     while (std::isnan(alpha) || std::isnan(beta)) {
-        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        if (!rclcpp::ok() || Clock::now() > deadline) {
+            printf("Reset failed: no board angles received from the state estimation.\n");
+            return;
+        }
+        hold_currents(0, 0, std::chrono::milliseconds(10));
     }
 
     // Set the servos to velocity control mode
-    dynamixel_set_operating_mode(2, dynamixel_ids, 1);
+    last_currents[0] = last_currents[1] = 0;
+    if (dynamixel_set_operating_mode(2, dynamixel_ids, 1) != 0) {
+        printf("Reset failed: could not switch the motors to velocity control.\n");
+        dynamixel_set_operating_mode(2, dynamixel_ids, 0);
+        return;
+    }
 
-    // Keep track of the latest commands sent to the Dynamixels,
-    // so that we only send commands when the values have changed
-    int32_t last_vel_0 = 0;
-    int32_t last_vel_1 = 0;
+    // The smallest distance to the goal so far, to notice when a motor drives the board the wrong way
+    double min_alpha_dist = std::abs(goal_alpha - alpha);
+    double min_beta_dist = std::abs(goal_beta - beta);
+    int32_t velocities[2] = {0, 0};
+    const char* failure = nullptr;
 
     // Attempt to reset the playing surface
     do {
         double alpha_diff = goal_alpha - alpha;
         double beta_diff = goal_beta - beta;
+
+        min_alpha_dist = std::min(min_alpha_dist, std::abs(alpha_diff));
+        min_beta_dist = std::min(min_beta_dist, std::abs(beta_diff));
+        if (Clock::now() > deadline)
+            failure = "timeout";
+        else if (Clock::now() - last_estimate_time.load() > max_estimate_age)
+            failure = "the state estimation stopped sending board angles";
+        else if (std::abs(alpha_diff) > min_alpha_dist + max_wrong_way || std::abs(beta_diff) > min_beta_dist + max_wrong_way)
+            failure = "the board moves away from its goal (check the motor IDs and directions)";
+        if (failure)
+            break;
 
         int32_t vel_0;
         if (std::abs(alpha_diff) < tol)
@@ -117,27 +193,25 @@ void reset_board(const std::shared_ptr<cyberrunner_interfaces::srv::DynamixelRes
         else
             vel_1 = reset_speed;
 
-        // Send commands to the Dynamixels if necessary
-        if ((vel_0 != last_vel_0) || (vel_1 != last_vel_1))
-        {
-            int32_t velocities[2];
-            velocities[0] = vel_0;
-            velocities[1] = vel_1;
-            dynamixel_set_goal_velocity(2, dynamixel_ids, velocities);
-
-            // Remember the latest speeds we've sent
-            last_vel_0 = vel_0;
-            last_vel_1 = vel_1;
-        }
+        // Send the velocities every time, which also keeps the bus watchdog from triggering
+        velocities[0] = vel_0;
+        velocities[1] = vel_1;
+        dynamixel_set_goal_velocity(2, dynamixel_ids, velocities);
 
         // Process incoming state estimation events
         std::this_thread::sleep_for(std::chrono::milliseconds(10));
-    } while (rclcpp::ok() && ((last_vel_0 != 0) || (last_vel_1 != 0)));
+    } while (rclcpp::ok() && ((velocities[0] != 0) || (velocities[1] != 0)));
 
     // Reset the servos back to current control mode
-    dynamixel_set_operating_mode(2, dynamixel_ids, 0);
+    // (this disables the torque first, so it also stops them)
+    if (dynamixel_set_operating_mode(2, dynamixel_ids, 0) != 0 && !failure)
+        failure = "could not switch the motors back to current control";
+    last_send_time = Clock::now();
 
-    response->success = 1;
+    if (failure)
+        printf("Reset failed: %s. The motors are stopped.\n", failure);
+    else
+        response->success = rclcpp::ok() ? 1 : 0;
 }
 
 // Service to test the dynamixel servos to make sure the servos are firmly connected to the shaft
@@ -153,12 +227,14 @@ void test_dynamixel(const std::shared_ptr<cyberrunner_interfaces::srv::Dynamixel
   
     // Reset motors
     int result = dynamixel_init(port, 2, dynamixel_ids, 1000000);
+    motors_ready = (result == 0);
+    last_currents[0] = last_currents[1] = 0;
     if (result != 0){
        response->success = 0;
        return;
     }
-    std::this_thread::sleep_for(std::chrono::milliseconds(100));
-    
+    hold_currents(0, 0, std::chrono::milliseconds(100));
+
     // Wiggle each servo back and forth several times
     for (int servo=0; servo <= 1; servo++) {
         int other_servo = 1 - servo;
@@ -169,23 +245,20 @@ void test_dynamixel(const std::shared_ptr<cyberrunner_interfaces::srv::Dynamixel
             for (int j=1; j>=-1; j=j-2) {    // [+1, -1]
                 currents[servo] = j * 100;
                 currents[other_servo] = 0;
-                dynamixel_set_goal_current(2, dynamixel_ids, currents);
-                std::this_thread::sleep_for(std::chrono::milliseconds(250));
+                hold_currents(currents[0], currents[1], std::chrono::milliseconds(250));
             }
         }
 
         // Try to center the servo
         currents[servo] = 100;
         currents[other_servo] = 0;
-        dynamixel_set_goal_current(2, dynamixel_ids, currents);
-        std::this_thread::sleep_for(std::chrono::milliseconds(125));
+        hold_currents(currents[0], currents[1], std::chrono::milliseconds(125));
     }
 
     // Stop the servos
     currents[0] = 0;
     currents[1] = 0;
-    dynamixel_set_goal_current(2, dynamixel_ids, currents);
-    std::this_thread::sleep_for(std::chrono::milliseconds(50));
+    hold_currents(currents[0], currents[1], std::chrono::milliseconds(50));
 
     response->success = 1;
 }
@@ -193,6 +266,8 @@ void test_dynamixel(const std::shared_ptr<cyberrunner_interfaces::srv::Dynamixel
 
 int main(int argc, char** argv)
 {
+    setvbuf(stdout, NULL, _IOLBF, 0);   // Show messages immediately, also when the output goes to a file
+
     // Init ROS
     rclcpp::init(argc, argv);
 
@@ -204,8 +279,10 @@ int main(int argc, char** argv)
     uint8_t dynamixel_ids[2];
     dynamixel_ids[0] = DYNAMIXEL_ID_1;
     dynamixel_ids[1] = DYNAMIXEL_ID_2;
-    dynamixel_init(port, 2, dynamixel_ids, 1000000);
-    
+    motors_ready = dynamixel_init(port, 2, dynamixel_ids, 1000000) == 0;
+    if (!motors_ready)
+        printf("ERROR: the motors are not initialized. Check their power, IDs and baud rate, then restart this node.\n");
+
     // Creates a ROS Node
     rclcpp::NodeOptions options;
     node = rclcpp::Node::make_shared("cyberrunner_dynamixel", options);
@@ -214,10 +291,18 @@ int main(int argc, char** argv)
     rclcpp::Service<cyberrunner_interfaces::srv::DynamixelTest>::SharedPtr test_service = node->create_service<cyberrunner_interfaces::srv::DynamixelTest>("cyberrunner_dynamixel/test", &test_dynamixel);
     se_callback_group = node->create_callback_group(rclcpp::CallbackGroupType::MutuallyExclusive);
 
+    auto keepalive_timer = node->create_wall_timer(std::chrono::milliseconds(20), &keep_alive);
+
     // Start spinning the node in a multi-threaded executor so that we can use multiple callback_groups
     rclcpp::executors::MultiThreadedExecutor executor;
     executor.add_node(node);
     executor.spin();
+
+    // Stop the motors when the node is shut down (Ctrl+C)
+    if (motors_ready) {
+        send_currents(0, 0);
+        dynamixel_set_torque_enable(2, dynamixel_ids, 0);
+    }
 
     rclcpp::shutdown();
     return 0;

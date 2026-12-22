@@ -10,6 +10,7 @@ Changes in this fork, on top of STAC_CyberRunner:
 - MuJoCo simulation environment `cyberrunner-sim-v0` (`CyberrunnerSimGym`) with the interface of the real robot, current-controlled XL330-M077-T servo model, optional sensor model (delay, noise, dropouts) and a viewer demo (`sim_demo`).
 - DreamerV3 training in the simulation (`ros2 run cyberrunner_dreamer train_sim`, config `cyberrunner_sim`).
 - `CyberrunnerGym` ends an episode only after `max_missed_frames` (5) consecutive frames without a ball detection.
+- `cyberrunner_dynamixel`: the motors stop by themselves (bus watchdog, 200 ms) if the node dies, and the node sets the currents to 0 when no command arrives for 0.5 s. The board reset gives up after 4 s, on missing or invalid board angles, or when the board moves the wrong way. `joystick.py` now publishes continuously.
 - Documentation updated for this fork.
 
 Changes in STAC_CyberRunner, on top of CyberRunner v0.1.0, include Ubuntu 24.04 and ROS 2 Jazzy, the migration to Gymnasium, pinned DreamerV3 dependencies, the MuJoCo model of the labyrinth, and a reworked Dynamixel node and board reset.

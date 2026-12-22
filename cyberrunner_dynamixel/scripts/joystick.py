@@ -25,8 +25,7 @@ def main(args=None):
 
     # Parameters that impact the publishing of our ROS messages
     max_vel = 100.0     # Maximum servo velocity to send
-    min_diff = 0.005    # Minimum difference in the JOYAXISMOTION values that will cause us to publish a new message
-                        # Increasing this value prevents publishing many messages due to joystick jitter / noise
+    min_diff = 0.005    # Minimum difference in the JOYAXISMOTION values that changes the command (filters jitter / noise)
 
     # Allow pygame to receive joystick events even when the game window is not activated
     os.environ["SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS"] = "1"
@@ -73,9 +72,6 @@ def main(args=None):
         # Limit the game to 60 fps
         clock.tick(60)
 
-        # Only publish a new message if we received an applicable event
-        pub_msg = False
-
         for event in pygame.event.get():
             # If the user closes the pygame window, stop the script
             if (event.type == pygame.QUIT) or (event.type == pygame.KEYDOWN):
@@ -90,17 +86,15 @@ def main(args=None):
                 if axis == 0:
                     if abs(value - latest_h_pos) > min_diff:
                         latest_h_pos = value
-                        pub_msg = True
                 elif axis == 1:
                     if abs(value - latest_v_pos) > min_diff:
                         latest_v_pos = value
-                        pub_msg = True
 
-        if pub_msg:
-            # Publish a velocity message to move the servos
-            msg.vel_1 = latest_h_pos * max_vel
-            msg.vel_2 = latest_v_pos * max_vel
-            pub.publish(msg)
+        # Publish a velocity message to move the servos. This happens on every tick, also when the joystick
+        # is held still: the cyberrunner_dynamixel node stops the servos when no command arrives for 0.5 s.
+        msg.vel_1 = latest_h_pos * max_vel
+        msg.vel_2 = latest_v_pos * max_vel
+        pub.publish(msg)
 
     # Stop the servos
     msg.vel_1 = 0.0

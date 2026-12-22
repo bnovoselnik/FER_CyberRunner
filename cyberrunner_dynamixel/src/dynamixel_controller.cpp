@@ -18,6 +18,7 @@
 #define ADDR_XL_PRESENT_POSITION        132
 #define ADDR_XL_VELOCITY_KI             76
 #define ADDR_XL_VELOCITY_KP             78
+#define ADDR_XL_BUS_WATCHDOG            98
 #define ADDR_XL_GOAL_CURRENT            102
 #define ADDR_XL_GOAL_VELOCITY           104
 #define ADDR_XL_HARDWARE_ERROR_STATUS   70  // Hardware error packet retrieval
@@ -32,11 +33,14 @@
 #define VELOCITY_CONTROL_MODE           1
 #define TORQUE_ENABLE                   1   // Value for enabling the torque
 #define TORQUE_DISABLE                  0   // Value for disabling the torque
+#define BUS_WATCHDOG_TIMEOUT            10  // Units of 20 ms: a motor stops by itself after 200 ms without any packet
+#define BUS_WATCHDOG_TRIGGERED          0xFF
 #define I_GAIN_VALUE                    400
 #define P_GAIN_VALUE                    40
 
 // Private function declarations
 void print_hardware_error_status(uint8_t dynamixel_id);
+bool recover_bus_watchdog(uint8_t dynamixel_id);
 
 dynamixel::PortHandler *port_handler = NULL;
 dynamixel::PacketHandler *packet_handler = NULL;
@@ -142,6 +146,11 @@ int dynamixel_set_operating_mode(int num_dynamixel, uint8_t* dynamixel_ids, uint
         return -1;
     }
 
+    // (Re)start the bus watchdog. Writing 0 first clears it in case it has triggered.
+    if (dynamixel_set_bus_watchdog(num_dynamixel, dynamixel_ids, 0) != 0 ||
+        dynamixel_set_bus_watchdog(num_dynamixel, dynamixel_ids, BUS_WATCHDOG_TIMEOUT) != 0)
+        return -1;
+
     // Enable torque
     if (dynamixel_set_torque_enable(num_dynamixel, dynamixel_ids, TORQUE_ENABLE) != 0)
         return -1;
@@ -175,6 +184,23 @@ int dynamixel_set_torque_enable(int num_dynamixel, uint8_t* dynamixel_ids, uint8
     return 0;
 }
 
+int dynamixel_set_bus_watchdog(int num_dynamixel, uint8_t* dynamixel_ids, uint8_t timeout)
+{
+    int result = 0;
+    for(int i = 0; i < num_dynamixel; i++)
+    {
+        uint8_t dxl_error = 0;
+        int dxl_comm_result = packet_handler->write1ByteTxRx(port_handler, dynamixel_ids[i], ADDR_XL_BUS_WATCHDOG, timeout, &dxl_error);
+        if (dxl_comm_result != COMM_SUCCESS || dxl_error != 0)
+        {
+            printf("Failed to set the bus watchdog for Dynamixel ID %d: %s %s\n", dynamixel_ids[i],
+                   packet_handler->getTxRxResult(dxl_comm_result), packet_handler->getRxPacketError(dxl_error));
+            result = -1;
+        }
+    }
+    return result;
+}
+
 int dynamixel_set_goal_current(int num_dynamixel, uint8_t* dynamixel_ids, int16_t* currents)
 {
     int dxl_comm_result = COMM_TX_FAIL;
@@ -191,6 +217,9 @@ int dynamixel_set_goal_current(int num_dynamixel, uint8_t* dynamixel_ids, int16_
         }
         if (dxl_error != 0)
         {
+            if (recover_bus_watchdog(dynamixel_ids[i]))
+                continue;   // The motor is stopped; the next command applies normally
+
             printf("Error writing goal current for Dynamixel ID %d: %s\n", dynamixel_ids[i], packet_handler->getRxPacketError(dxl_error));
             print_hardware_error_status(dynamixel_ids[i]);
 
@@ -225,6 +254,9 @@ int dynamixel_set_goal_velocity(int num_dynamixel, uint8_t* dynamixel_ids, int32
         }
         if (dxl_error != 0)
         {
+            if (recover_bus_watchdog(dynamixel_ids[i]))
+                continue;   // The motor is stopped; the next command applies normally
+
             printf("Error writing goal velocity for Dynamixel ID %d: %s\n", dynamixel_ids[i], packet_handler->getRxPacketError(dxl_error));
             print_hardware_error_status(dynamixel_ids[i]);
 
@@ -261,4 +293,23 @@ void print_hardware_error_status(uint8_t dynamixel_id)
     {
         printf("Hardware error status for Dynamixel ID %d: 0x%02X\n", dynamixel_id, hardware_error_status);
     }
+}
+
+// A motor whose bus watchdog has triggered stops and rejects goal values until the watchdog is cleared.
+// Returns true if that was the case and the watchdog has been restarted, with the goals at 0.
+bool recover_bus_watchdog(uint8_t dynamixel_id)
+{
+    uint8_t watchdog = 0;
+    uint8_t dxl_error = 0;
+    int dxl_comm_result = packet_handler->read1ByteTxRx(port_handler, dynamixel_id, ADDR_XL_BUS_WATCHDOG, &watchdog, &dxl_error);
+    if (dxl_comm_result != COMM_SUCCESS || watchdog != BUS_WATCHDOG_TRIGGERED)
+        return false;
+
+    printf("Bus watchdog of Dynamixel ID %d had stopped the motor (no packets for %d ms). Restarting it.\n",
+           dynamixel_id, BUS_WATCHDOG_TIMEOUT * 20);
+    if (dynamixel_set_bus_watchdog(1, &dynamixel_id, 0) != 0)
+        return false;
+    packet_handler->write2ByteTxRx(port_handler, dynamixel_id, ADDR_XL_GOAL_CURRENT, 0, &dxl_error);
+    packet_handler->write4ByteTxRx(port_handler, dynamixel_id, ADDR_XL_GOAL_VELOCITY, 0, &dxl_error);
+    return dynamixel_set_bus_watchdog(1, &dynamixel_id, BUS_WATCHDOG_TIMEOUT) == 0;
 }
