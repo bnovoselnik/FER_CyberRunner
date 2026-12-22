@@ -126,10 +126,14 @@ class Measurements:
         # Estimate the angles of the playing surface from the locations of the corners in the image
         # Alpha is the angle of the longer (horizontal) axis, around the -Y axis
         # Beta is the angle of the shorter (vertical) axis, around the +X axis
-        alpha, beta = self.plate_pose.estimate_angles(corners_img_coords)
-        self.plate_angles = (alpha, beta)
+        # The coordinates of a corner that wasn't found are meaningless, so without all 4 the angles are unknown (NaN)
+        if all(self.detector.corners_found):
+            self.plate_angles = self.plate_pose.estimate_angles(corners_img_coords)
+        else:
+            self.plate_angles = (np.nan, np.nan)
 
         # Compute the 3D position of the ball in the maze frame {m}
+        # (with the most recent known pose of the maze, if the corners weren't found in this frame)
         self.ball_pos = self.ball_pos_backproject(ball_img_coords)
 
         # Generate the ball sub-image, if requested
@@ -235,7 +239,8 @@ class Measurements:
 
         Returns:
             Tuple(float, float)
-                 (alpha, beta) around -Y and +X respectively, following the convention in the original paper
+                 (alpha, beta) around -Y and +X respectively, following the convention in the original paper,
+                 or (NaN, NaN) if not all 4 corner markers were found in the most recent frame
         """
         return self.plate_angles
 
@@ -315,8 +320,8 @@ class Measurements:
                  Note: the z-coordinate of the ball in maze frame is fixed and known
                  by assumption of constant contact with the maze: z__m_b = ball_radius.
         """
-        # If the ball was not located in the image, return NaN's (unknown)
-        if np.any(np.isnan(ball_img_coords)):
+        # If the ball was not located in the image, or the pose of the maze is not known yet, return NaN's (unknown)
+        if np.any(np.isnan(ball_img_coords)) or self.plate_pose.T__C_M is None:
             return np.array([np.nan, np.nan, np.nan])
 
         # Get the (normalized) camera coordinates for the location of the ball
@@ -386,8 +391,8 @@ class Measurements:
         return x_M
 
     def update_3d_anim(self, anim: Anim3d):
-        # Ignore if the specified animation doesn't exist
-        if anim is None:
+        # Ignore if the specified animation doesn't exist, or the pose of the maze is not known yet
+        if anim is None or self.plate_pose.T__W_M is None:
             return
 
         # Transform the ball's position from maze coordinates to world coordinates

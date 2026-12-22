@@ -23,6 +23,9 @@ class CyberrunnerGym(gym.Env):
     # step() warns when it is called at fewer steps per second (wall-clock) than this; None disables the warning
     min_step_rate: Optional[float] = 55.0
 
+    # A failed board reset is tried again; after this many failures in a row, reset() raises an error
+    max_reset_attempts = 3
+
     def __init__(
         self,
         render_mode: Optional[str] = None,
@@ -330,12 +333,29 @@ class CyberrunnerGym(gym.Env):
 
     def _reset_board(self):
         # Send a request to put the playing surface in a starting position
-        if self.send_actions:
-            req = DynamixelReset.Request()
-            future = self.client.call_async(req)
+        if not self.send_actions:
+            return
 
-            # Wait for board reset to be finished
-            rclpy.spin_until_future_complete(self.node, future, timeout_sec=5)
+        for attempt in range(1, self.max_reset_attempts + 1):
+            if not self.client.wait_for_service(timeout_sec=5):
+                problem = "the cyberrunner_dynamixel node is not running"
+            else:
+                # Wait for board reset to be finished (the node gives up after 4 s)
+                future = self.client.call_async(DynamixelReset.Request())
+                rclpy.spin_until_future_complete(self.node, future, timeout_sec=5)
+                if not future.done():
+                    self.client.remove_pending_request(future)
+                    problem = "no answer from the cyberrunner_dynamixel node"
+                elif not future.result().success:
+                    problem = "see the output of the cyberrunner_dynamixel node for the reason"
+                else:
+                    return
+            print(f"WARNING: board reset failed (attempt {attempt} of {self.max_reset_attempts}): {problem}")
+            if attempt < self.max_reset_attempts:
+                time.sleep(1)
+
+        raise RuntimeError(f"The board could not be reset: {problem}. "
+                           "Check the motors, the camera and that all 4 markers on the board are visible.")
 
     def _send_action(self, action):
         # Scale the action
@@ -367,11 +387,13 @@ class CyberrunnerGym(gym.Env):
         ROS message to Gym observation
         NOTES:
         - This is NOT a complete observation. Additional keys need to be added by subsequent processing.
+        - The estimator reports NaN angles when it doesn't see all the corner markers. That counts as a frame without
+          a ball detection, so that NaN's never get into an observation.
         - If the ball was not detected, we set self.ball_detected to False, but otherwise do NOT update
           the latest observation. In general this shouldn't be a problem because the episode is over anyway.
         """
         # Update ball_detected
-        self.ball_detected = np.isfinite(msg.state.x_b)
+        self.ball_detected = bool(np.all(np.isfinite([msg.state.x_b, msg.state.y_b, msg.state.alpha, msg.state.beta])))
         if self.ball_detected:
             # State vector
             states = np.array([msg.state.alpha, msg.state.beta, msg.state.x_b, msg.state.y_b])
@@ -465,7 +487,7 @@ class CyberrunnerGym(gym.Env):
         # Ball has not been detected for several frames (a single miss leaves the stale observation, off_path and
         # prev_path_pos unchanged and the progress at 0, so none of the checks below triggers on it)
         if self.missed_frames >= self.max_missed_frames:
-            reason = "BALL NOT DETECTED"
+            reason = "BALL OR MARKERS NOT DETECTED"
 
         # We reached the goal
         elif self.p.num_points - self.prev_path_pos <= 1:

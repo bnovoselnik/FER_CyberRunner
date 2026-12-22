@@ -117,12 +117,14 @@ class ImageSubscriber(Node):
             transform_msgs = []
 
             # Maze -> World transform
-            t_maze = self.transform_matrix_to_msg(
-                self.measurements.plate_pose.T__W_M,
-                frame_id='world',
-                child_frame_id='maze'
-            )
-            transform_msgs.append(t_maze)
+            # Only broadcast this transform once all 4 corner markers have been found
+            if self.measurements.plate_pose.T__W_M is not None:
+                t_maze = self.transform_matrix_to_msg(
+                    self.measurements.plate_pose.T__W_M,
+                    frame_id='world',
+                    child_frame_id='maze'
+                )
+                transform_msgs.append(t_maze)
 
             # Maze -> Ball transform
             # Only broadcast this transform if we know where the ball is currently located in the maze frame

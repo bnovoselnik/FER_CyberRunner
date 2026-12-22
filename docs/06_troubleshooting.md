@@ -27,4 +27,4 @@ The ball detector uses HSV colour thresholds (`cyberrunner_state_estimation/cybe
 
 Then copy the values into `BALL_HSV_RANGES` in `detection.py`.
 
-An episode ends with `BALL NOT DETECTED` after 5 consecutive frames without the ball (`max_missed_frames` in `CyberrunnerGym`). A single missed frame is tolerated.
+An episode ends with `BALL OR MARKERS NOT DETECTED` after 5 consecutive frames without the ball or without all 4 markers on the board (`max_missed_frames` in `CyberrunnerGym`). A single missed frame is tolerated.
