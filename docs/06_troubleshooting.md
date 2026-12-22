@@ -9,7 +9,7 @@ See this [discussion](https://groups.google.com/g/ocamcalib-toolbox/c/ZgVP4LHd-6
 
 `cam_publisher.py` prints `WARNING: Slow image generation` when it gets fewer than 50 fps. Check that:
 
-* The camera is connected to a USB 3 port. 1920 × 1200 UYVY at 60 fps needs about 2.2 Gbit/s.
+* The camera is connected to a USB 3 port. The images are sent compressed (MJPEG): uncompressed video at this size stopped for up to 1.6 s when the computer was busy.
 * No other program uses the camera.
 * The cable is in good condition. Lost USB frames lower the frame rate.
 

@@ -2,6 +2,7 @@
 import time
 import sys
 
+import numpy as np
 import rclpy
 from rclpy.node import Node
 from sensor_msgs.msg import Image
@@ -16,9 +17,7 @@ class CamPublisher(Node):
         self.publisher = self.create_publisher(Image, "cyberrunner_camera/image", 1)
         self.br = CvBridge()
 
-        # Limit OpenCV's thread pool. With all cores (20 on the lab PC) busy converting 1920x1200 frames,
-        # the UVC stream stalls for ~1.6 s at a time (34 fps on average). With 4 threads it holds 60 fps,
-        # and the conversion is also fastest (0.8 ms vs 1.0 ms with 20 threads).
+        # Limit OpenCV's thread pool: leave the cores to the other nodes
         cv2.setNumThreads(4)
 
         self.cap = cv2.VideoCapture(device, cv2.CAP_V4L2)
@@ -26,14 +25,18 @@ class CamPublisher(Node):
             raise SystemExit(f"Cannot open device: {device}")
 
         # Setup the video capture settings
-        # Uncompressed UYVY: converting a frame takes ~2 ms, versus ~12 ms to decode MJPEG at this size,
-        # and there are no compression artifacts. 1920x1200 UYVY at 60 fps needs USB 3 (~2.2 Gbit/s).
-        self.cap.set(cv2.CAP_PROP_FOURCC, cv2.VideoWriter_fourcc('U', 'Y', 'V', 'Y'))
+        # Compressed (MJPEG). Uncompressed 1920x1200 at 60 fps needs ~2.2 Gbit/s without a pause: whenever the computer was
+        # busy, frames were lost, and sometimes the camera stopped for 1.6 s, long enough to lose the ball. The angles are
+        # as accurate from the compressed images (measured on 2026-12-22).
+        self.cap.set(cv2.CAP_PROP_FOURCC, cv2.VideoWriter_fourcc('M', 'J', 'P', 'G'))
         self.cap.set(cv2.CAP_PROP_FRAME_WIDTH, 1920)
         self.cap.set(cv2.CAP_PROP_FRAME_HEIGHT, 1200)
         self.cap.set(cv2.CAP_PROP_FPS, 60)
         self.cap.set(cv2.CAP_PROP_BUFFERSIZE, 10)
-        self.cap.set(cv2.CAP_PROP_CONVERT_RGB, 0)   # Raw UYVY; converted explicitly below
+        self.cap.set(cv2.CAP_PROP_CONVERT_RGB, 0)   # Raw JPEG; decoded explicitly below
+
+        # The camera's JPEGs have brightness levels from 16 to 235 instead of 0 to 255
+        levels = np.clip((np.arange(256) - 16.0) * 255.0 / 219.0, 0, 255).round().astype(np.uint8)
 
         # Keep track of how quickly we're publishing images
         frame_count = 0
@@ -45,10 +48,14 @@ class CamPublisher(Node):
             if not ret:
                 raise SystemExit("Failed to obtain camera image.")
 
-            if raw.size != 1920 * 1200 * 2:
-                raise SystemExit(f"Calibration requires 1920x1200 UYVY, camera returned {raw.shape} ({raw.size} bytes).")
-            frame = cv2.cvtColor(raw.reshape(1200, 1920, 2), cv2.COLOR_YUV2BGR_UYVY)
+            # Decoding at half the size is faster. A damaged image gives None
+            frame = cv2.imdecode(raw.reshape(-1), cv2.IMREAD_REDUCED_COLOR_2)
+            if frame is None:
+                continue
+            if frame.shape[:2] != (600, 960):
+                raise SystemExit(f"Calibration requires 1920x1200 images, camera returned half-size {frame.shape}.")
             frame = cv2.resize(frame, (640, 400), interpolation=cv2.INTER_AREA)
+            frame = cv2.LUT(frame, levels)
 
             # Publish this image as a ROS message
             msg = self.br.cv2_to_imgmsg(frame)

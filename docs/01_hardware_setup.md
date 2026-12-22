@@ -30,7 +30,7 @@ Hardware Setup
 
 
 ### Camera
-* 1x TechNexion VCS-AR0234-C USB3 camera. This fork uses it at 1920 × 1200, uncompressed UYVY at 60 fps, which needs a USB 3 port (about 2.2 Gbit/s). The original CyberRunner used the <a href="https://www.e-consystems.com/industrial-cameras/ar0234-usb3-global-shutter-camera.asp#" target="_blank">e-con See3CAM_24CUG</a> (with enclosure), which has the same AR0234 sensor. The mounting plate below was designed for the See3CAM_24CUG.
+* 1x TechNexion VCS-AR0234-C USB3 camera. This fork uses it at 1920 × 1200, MJPEG at 60 fps, on a USB 3 port. The original CyberRunner used the <a href="https://www.e-consystems.com/industrial-cameras/ar0234-usb3-global-shutter-camera.asp#" target="_blank">e-con See3CAM_24CUG</a> (with enclosure), which has the same AR0234 sensor. The mounting plate below was designed for the See3CAM_24CUG.
 * 1x <a href="assets/camera/camera_mounting_plate.step" target="_blank">Camera mounting plate</a> 
 * 1x <a href="assets/camera/camera_assembly_mount.step" target="_blank">Camera assembly bracket</a>
 * 4x M2x8 bolts to attach the camera to the mounting plate

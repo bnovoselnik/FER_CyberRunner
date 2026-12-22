@@ -11,7 +11,7 @@ python3 src/FER_CyberRunner/cyberrunner_camera/scripts/calibrate_camera.py --cyb
 
 By default the guide captures at 1920 × 1200, the same as with the `--cyberrunner` option.
 The publisher scales the full frame down to 640 × 400 for marker selection and state estimation.
-The `--720p` option is available for the older capture mode. In both modes the guide requests MJPG at 60 fps over V4L2. `cam_publisher.py` captures uncompressed UYVY instead. The calibration does not depend on the pixel format, only on the resolution and the lens settings.
+The `--720p` option is available for the older capture mode. In both modes the guide requests MJPG at 60 fps over V4L2. `cam_publisher.py` uses the same format. The calibration does not depend on the pixel format, only on the resolution and the lens settings.
 The guide shows the frame rate reported by the driver and checks the dimensions of the
 received images. It finds the camera by name. If needed, add `--device /dev/video0`.
 After the package is built, `ros2 run cyberrunner_camera calibrate_camera.py --cyberrunner` is also available.

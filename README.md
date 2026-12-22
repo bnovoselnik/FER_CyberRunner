@@ -30,7 +30,7 @@ Compared with the original CyberRunner:
 
 * **Ubuntu 24.04 and ROS 2 Jazzy** instead of Ubuntu 22.04 (from STAC_CyberRunner).
 * **Gymnasium** instead of Gym, with DreamerV3 dependency versions pinned for stability (from STAC_CyberRunner).
-* **TechNexion VCS-AR0234-C camera** at 1920 × 1200, captured as uncompressed UYVY at 60 fps and scaled to 640 × 400 for state estimation. The ball colour thresholds are recalibrated for this camera.
+* **TechNexion VCS-AR0234-C camera** at 1920 × 1200, captured as MJPEG at 60 fps and scaled to 640 × 400 for state estimation. The ball colour thresholds are recalibrated for this camera.
 * **Guided OpenCV camera calibration** ([cyberrunner_camera/README.md](cyberrunner_camera/README.md)). MATLAB and OCamCalib are no longer required.
 * **MuJoCo simulation** of the labyrinth ([cyberrunner_mujoco](cyberrunner_mujoco/README.md), from STAC_CyberRunner) and a simulated Gymnasium environment, `cyberrunner-sim-v0`, with the same interface as the real robot. It models the XL330-M077-T servos as current-controlled motors and can add sensor delay, noise and dropouts. See [Simulation](docs/07_simulation.md).
 * Episodes end only after 5 consecutive frames without a ball detection (`max_missed_frames`), not on the first missed frame.
