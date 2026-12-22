@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<launch>
+  <!-- args that can be set from the command line or a default will be used -->
+  <arg name="video_dev" default="/dev/video0" />
+  <arg name="servo_dev" default="/dev/ttyUSB0" />
+  <arg name="side" default="bottom" description="The side of the camera image at which you sit: bottom, right, top or left" />
+  <arg name="ball_speed" default="2.0" description="Ball speed in cm/s" />
+  <arg name="auto_speed" default="2.0" description="Ball speed for solving the maze (key P) in cm/s" />
+  <arg name="log" default="" description="Write the measurements and commands of every frame to this CSV file" />
+  <arg name="max_tilt" default="1.5" description="Maximum tilt in degrees, without the assist" />
+
+  <!-- Nodes to launch for manual control. They share this terminal, so that Ctrl+C stops them all -->
+  <node pkg="cyberrunner_camera" exec="cam_publisher.py" args="$(var video_dev) nodisplay" name="camera" output="screen" />
+  <node pkg="cyberrunner_state_estimation" exec="estimator_sub" name="state_estimation" output="screen" />
+  <node pkg="cyberrunner_dynamixel" exec="cyberrunner_dynamixel" args="$(var servo_dev)" name="dynamixel" output="screen" />
+  <node pkg="cyberrunner_dreamer" exec="manual" args="--side $(var side) --ball-speed $(var ball_speed) --max-tilt $(var max_tilt) --auto-speed $(var auto_speed) --log=$(var log)" name="manual" output="screen" />
+</launch>

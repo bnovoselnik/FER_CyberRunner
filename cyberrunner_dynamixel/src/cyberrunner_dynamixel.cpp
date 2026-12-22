@@ -49,6 +49,17 @@ int16_t last_currents[2] = {0, 0};
 Clock::time_point last_command_time;    // When the latest command message arrived
 Clock::time_point last_send_time;       // When we last sent currents to the motors
 
+// Servo velocity commands (topic cyberrunner_dynamixel/servo_velocity, degrees per second): the node moves a goal
+// position for each servo at the commanded velocity and makes the servo follow it, using the servo's own encoder.
+// That is much smoother than setting currents, because the servos stick until the current reaches ~30 mA.
+const auto VELOCITY_LOOP_PERIOD = std::chrono::milliseconds(6);
+const auto VELOCITY_HOLD_TIMEOUT = std::chrono::milliseconds(150);  // Hold the position when no command arrives for this long
+const double VELOCITY_MODE_MAX_CURRENT = 65.0;  // mA. The alpha cord slips at ~75 mA against its stop
+const double MAX_LEAD = 8.0;                    // deg. How far a goal may get ahead of its servo, e.g. at a stop
+bool velocity_mode = false;
+Clock::time_point last_loop_time;
+struct ServoLoop { double velocity = 0.0, goal = 0.0, integral = 0.0; } servo_loops[2];
+
 
 void send_currents(int16_t current_1, int16_t current_2)
 {
@@ -57,6 +68,76 @@ void send_currents(int16_t current_1, int16_t current_2)
     last_currents[1] = current_2;
     dynamixel_set_goal_current(2, dynamixel_ids, last_currents);
     last_send_time = Clock::now();
+}
+
+
+// One step of the servo velocity mode
+void velocity_loop()
+{
+    if (!motors_ready || !velocity_mode)
+        return;
+    const auto now = Clock::now();
+    const double dt = std::min(std::chrono::duration<double>(now - last_loop_time).count(), 0.05);
+    last_loop_time = now;
+    if (now - last_command_time > COMMAND_TIMEOUT)
+    {
+        printf("No command for %d ms: setting the motor currents to 0.\n", static_cast<int>(COMMAND_TIMEOUT.count()));
+        velocity_mode = false;
+        send_currents(0, 0);
+        return;
+    }
+
+    int16_t currents[2];
+    for (int i = 0; i < 2; i++)
+    {
+        ServoLoop& loop = servo_loops[i];
+        double rpm, position;
+        if (dynamixel_get_motion(i == 0 ? DYNAMIXEL_ID_1 : DYNAMIXEL_ID_2, &rpm, &position) != 0)
+        {
+            printf("Could not read the servo positions: setting the motor currents to 0.\n");
+            velocity_mode = false;
+            send_currents(0, 0);
+            return;
+        }
+        const double velocity = (now - last_command_time > VELOCITY_HOLD_TIMEOUT) ? 0.0 : loop.velocity;
+        loop.goal = std::clamp(loop.goal + velocity * dt, position - MAX_LEAD, position + MAX_LEAD);
+        const double error = loop.goal - position;
+        double current = 0.0;
+        if (std::abs(velocity) < 1.0 && std::abs(error) < 1.5)
+            loop.integral = 0.0;    // Close enough and at rest: friction holds the servo
+        else
+        {
+            // The friction that grows with the speed (0.19 mA per deg/s) and part of the dry friction are compensated
+            // directly. With a higher gain on the error, the board shakes at 8.6 Hz, because the servo reports its
+            // velocity 20-30 ms late.
+            loop.integral = std::clamp(loop.integral + 15.0 * error * dt, -20.0, 20.0);
+            current = 2.0 * error + 20.0 * std::clamp(error / 2.5, -1.0, 1.0) + loop.integral
+                      + 0.19 * velocity - 0.1 * (rpm * 6.0 - velocity);
+        }
+        currents[i] = std::lround(std::clamp(current, -VELOCITY_MODE_MAX_CURRENT, VELOCITY_MODE_MAX_CURRENT));
+    }
+    send_currents(currents[0], currents[1]);
+}
+
+
+void set_servo_velocity(const cyberrunner_interfaces::msg::DynamixelVel::SharedPtr msg)
+{
+    if (!motors_ready || !std::isfinite(msg->vel_1) || !std::isfinite(msg->vel_2))
+        return;
+    if (!velocity_mode)
+    {
+        // Start from where the servos are
+        double rpm, position[2];
+        if (dynamixel_get_motion(DYNAMIXEL_ID_1, &rpm, &position[0]) != 0 || dynamixel_get_motion(DYNAMIXEL_ID_2, &rpm, &position[1]) != 0)
+            return;
+        for (int i = 0; i < 2; i++)
+            servo_loops[i] = ServoLoop{0.0, position[i], 0.0};
+        last_loop_time = Clock::now();
+        velocity_mode = true;
+    }
+    servo_loops[0].velocity = msg->vel_1;
+    servo_loops[1].velocity = msg->vel_2;
+    last_command_time = Clock::now();
 }
 
 
@@ -75,7 +156,7 @@ void hold_currents(int16_t current_1, int16_t current_2, std::chrono::millisecon
 // so it never uses the serial port at the same time as they do.
 void keep_alive()
 {
-    if (!motors_ready)
+    if (!motors_ready || velocity_mode)
         return;
     const auto now = Clock::now();
     if ((last_currents[0] != 0 || last_currents[1] != 0) && now - last_command_time > COMMAND_TIMEOUT)
@@ -91,6 +172,7 @@ void keep_alive()
 void set_dynamixel_current(const cyberrunner_interfaces::msg::DynamixelVel::SharedPtr msg)
 {
     last_command_time = Clock::now();
+    velocity_mode = false;
     send_currents(msg->vel_1, msg->vel_2);
 }
 
@@ -126,6 +208,7 @@ void reset_board(const std::shared_ptr<cyberrunner_interfaces::srv::DynamixelRes
     const auto max_estimate_age = std::chrono::milliseconds(300);   // Stop when the board angles are older than this
     double max_wrong_way = 2.0;     // Stop when an angle gets this much (deg) further from its goal than it was
     const auto deadline = Clock::now() + timeout;
+    velocity_mode = false;
     response->success = 0;
 
     // Initialize the board angles to NaN to detect when we've started receiving state estimation updates
@@ -228,6 +311,7 @@ void test_dynamixel(const std::shared_ptr<cyberrunner_interfaces::srv::Dynamixel
     // Reset motors
     int result = dynamixel_init(port, 2, dynamixel_ids, 1000000);
     motors_ready = (result == 0);
+    velocity_mode = false;
     last_currents[0] = last_currents[1] = 0;
     if (result != 0){
        response->success = 0;
@@ -291,6 +375,8 @@ int main(int argc, char** argv)
     rclcpp::Service<cyberrunner_interfaces::srv::DynamixelTest>::SharedPtr test_service = node->create_service<cyberrunner_interfaces::srv::DynamixelTest>("cyberrunner_dynamixel/test", &test_dynamixel);
     se_callback_group = node->create_callback_group(rclcpp::CallbackGroupType::MutuallyExclusive);
 
+    auto velocity_sub = node->create_subscription<cyberrunner_interfaces::msg::DynamixelVel>("cyberrunner_dynamixel/servo_velocity", 1, &set_servo_velocity);
+    auto velocity_timer = node->create_wall_timer(VELOCITY_LOOP_PERIOD, &velocity_loop);
     auto keepalive_timer = node->create_wall_timer(std::chrono::milliseconds(20), &keep_alive);
 
     // Start spinning the node in a multi-threaded executor so that we can use multiple callback_groups
@@ -303,6 +389,18 @@ int main(int argc, char** argv)
         send_currents(0, 0);
         dynamixel_set_torque_enable(2, dynamixel_ids, 0);
     }
+
+    // Destroy the node and everything that belongs to it now. As a global variable, it would otherwise outlive the
+    // ROS middleware and crash the program at its exit.
+    executor.remove_node(node);
+    velocity_timer.reset();
+    keepalive_timer.reset();
+    velocity_sub.reset();
+    sub.reset();
+    service.reset();
+    test_service.reset();
+    se_callback_group.reset();
+    node.reset();
 
     rclcpp::shutdown();
     return 0;

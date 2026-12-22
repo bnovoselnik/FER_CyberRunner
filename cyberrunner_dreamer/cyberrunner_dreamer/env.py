@@ -26,6 +26,15 @@ class CyberrunnerGym(gym.Env):
     # A failed board reset is tried again; after this many failures in a row, reset() raises an error
     max_reset_attempts = 3
 
+    # Dynamixel Limits
+    # The cords that couple the servos to the board slip when the servos pull too hard. On 2026-12-22 the alpha cord
+    # slipped in pulses of 150 and 200 mA but not of 100 mA, and at about 75 mA against the stop at alpha = -9.4 deg.
+    max_current = 100      # Max goal current to send to the servos (mA)
+    low_alpha = np.deg2rad(-8.0)     # Below this alpha...
+    max_current_low_alpha = 60       # ...this is the max current that lowers alpha further (mA)
+    alpha_fac = -1.0       # Scaling factor for servo 0 current
+    beta_fac = -1.0        # Scaling factor for servo 1 current
+
     def __init__(
         self,
         render_mode: Optional[str] = None,
@@ -79,15 +88,6 @@ class CyberrunnerGym(gym.Env):
         # gaps are detection misses (about 1 frame in 1600 on 2026-12-04, always single frames): the last
         # observation is repeated and there is no progress reward. 5 frames is ~83 ms at 60 Hz.
         self.max_missed_frames = max_missed_frames
-
-        # Dynamixel Limits
-        # The cords that couple the servos to the board slip when the servos pull too hard. On 2026-12-22 the alpha cord
-        # slipped in pulses of 150 and 200 mA but not of 100 mA, and at about 75 mA against the stop at alpha = -9.4 deg.
-        self.max_current = 100      # Max goal current to send to the servos (mA)
-        self.low_alpha = np.deg2rad(-8.0)     # Below this alpha...
-        self.max_current_low_alpha = 60       # ...this is the max current that lowers alpha further (mA)
-        self.alpha_fac = -1.0       # Scaling factor for servo 0 current
-        self.beta_fac = -1.0        # Scaling factor for servo 1 current
 
         self.episodes = 0        # Number of total episodes started
         self.steps = 0           # Number of steps taken in the current episode
@@ -363,9 +363,15 @@ class CyberrunnerGym(gym.Env):
 
     def _action_to_currents(self, action):
         """Convert a relative action to servo currents (mA). Positive currents raise alpha and beta, respectively."""
-        currents = np.clip(np.asarray(action, dtype=np.float64), -1.0, 1.0) * self.max_current
-        if self.obs["states"][0] < self.low_alpha:    # The most recent observation, before normalization
-            currents[0] = max(currents[0], -self.max_current_low_alpha)
+        currents = np.asarray(action, dtype=np.float64) * self.max_current
+        return self.limit_currents(currents, self.obs["states"][0])    # The latest observation, before normalization
+
+    @classmethod
+    def limit_currents(cls, currents, alpha):
+        """Limit servo currents (mA, positive raises alpha / beta) to what the cords can take at this alpha (rad)."""
+        currents = np.clip(currents, -cls.max_current, cls.max_current)
+        if alpha < cls.low_alpha:
+            currents[0] = max(currents[0], -cls.max_current_low_alpha)
         return currents
 
     def _send_action(self, action):

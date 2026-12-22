@@ -12,7 +12,7 @@ setup(
     data_files=[
         ("share/ament_index/resource_index/packages", ["resource/" + package_name]),
         ("share/" + package_name, ["package.xml"]),
-        ("share/" + package_name, ["data/path_0002_hard.pkl"]),
+        ("share/" + package_name, ["data/path_0002_hard.pkl", "data/board_slopes.npz"]),
         # Include all launch files.
         (os.path.join('share', package_name, 'launch'), glob(os.path.join('launch', '*launch.[pxy][yma]*')))
     ],
@@ -30,6 +30,7 @@ setup(
             "test = cyberrunner_dreamer.test_motors:main",
             "eval = cyberrunner_dreamer.eval:main",
             "train_sim = cyberrunner_dreamer.train_sim:main",
+            "manual = cyberrunner_dreamer.manual_control:main",
         ],
     },
 )

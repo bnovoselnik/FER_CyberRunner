@@ -23,3 +23,4 @@ nav:
   - 'Train': '05_train.md'
   - 'Troubleshooting': '06_troubleshooting.md'
   - 'Simulation': '07_simulation.md'
+  - 'Manual Control': '08_manual_control.md'

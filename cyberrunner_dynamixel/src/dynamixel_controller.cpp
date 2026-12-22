@@ -238,6 +238,20 @@ int dynamixel_set_goal_current(int num_dynamixel, uint8_t* dynamixel_ids, int16_
     return 0;
 }
 
+// Read the present velocity (rev/min) and position (degrees) of a servo. Returns 0 on success.
+int dynamixel_get_motion(uint8_t dynamixel_id, double* velocity_rpm, double* position_deg)
+{
+    uint8_t data[8];    // Present Velocity (4 bytes), then Present Position (4 bytes)
+    uint8_t dxl_error = 0;
+    if (packet_handler->readTxRx(port_handler, dynamixel_id, ADDR_XL_PRESENT_VELOCITY, 8, data, &dxl_error) != COMM_SUCCESS)
+        return -1;
+    int32_t velocity = DXL_MAKEDWORD(DXL_MAKEWORD(data[0], data[1]), DXL_MAKEWORD(data[2], data[3]));
+    int32_t position = DXL_MAKEDWORD(DXL_MAKEWORD(data[4], data[5]), DXL_MAKEWORD(data[6], data[7]));
+    *velocity_rpm = velocity * 0.229;
+    *position_deg = position * 360.0 / 4096.0;
+    return 0;
+}
+
 int dynamixel_set_goal_velocity(int num_dynamixel, uint8_t* dynamixel_ids, int32_t* velocities)
 {
     int dxl_comm_result = COMM_TX_FAIL;

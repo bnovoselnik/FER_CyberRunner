@@ -4,7 +4,7 @@
 
 Changes in this fork, on top of STAC_CyberRunner:
 
-- Camera: TechNexion VCS-AR0234-C at 1920 × 1200, captured as uncompressed UYVY at 60 fps; OpenCV limited to 4 threads in `cam_publisher.py`.
+- Camera: TechNexion VCS-AR0234-C at 1920 × 1200, captured as MJPEG at 60 fps (uncompressed video stalled when the computer was busy); OpenCV limited to 4 threads in `cam_publisher.py`.
 - Guided OpenCV camera calibration (`cyberrunner_camera/scripts/calibrate_camera.py`) that writes the state estimator's calibration file.
 - Ball HSV thresholds recalibrated for the new camera.
 - MuJoCo simulation environment `cyberrunner-sim-v0` (`CyberrunnerSimGym`) with the interface of the real robot, current-controlled XL330-M077-T servo model, optional sensor model (delay, noise, dropouts) and a viewer demo (`sim_demo`).
@@ -15,6 +15,9 @@ Changes in this fork, on top of STAC_CyberRunner:
 - `CyberrunnerGym` retries a failed board reset, and raises an error after 3 failures in a row.
 - `CyberrunnerGym`: maximum servo current lowered from 200 to 100 mA, and to 60 mA for lowering alpha further below -8°, because the cords that couple the servos to the board slip at higher currents.
 - Simulation fitted to the robot: knob ratio, tilt range, friction (stick-slip and speed-dependent) and drive inertia per axis, and measured delays in the `--realistic` sensor preset.
+- Manual control with the keyboard, on the robot or in the simulation (`ros2 run cyberrunner_dreamer manual`, `manual_launch.xml`).
+- A PD controller that solves the maze (key `P` in the manual control). It frees a stuck ball with short kicks, avoids exciting the board's swinging, and corrects for the measured unevenness of the board (`data/board_slopes.npz`).
+- The Dynamixel node accepts servo velocities (`cyberrunner_dynamixel/servo_velocity`), and no longer crashes when it exits.
 - Documentation updated for this fork.
 
 Changes in STAC_CyberRunner, on top of CyberRunner v0.1.0, include Ubuntu 24.04 and ROS 2 Jazzy, the migration to Gymnasium, pinned DreamerV3 dependencies, the MuJoCo model of the labyrinth, and a reworked Dynamixel node and board reset.
