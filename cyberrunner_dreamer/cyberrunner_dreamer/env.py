@@ -81,7 +81,11 @@ class CyberrunnerGym(gym.Env):
         self.max_missed_frames = max_missed_frames
 
         # Dynamixel Limits
-        self.max_current = 200      # Max goal current to send to the servos
+        # The cords that couple the servos to the board slip when the servos pull too hard. On 2026-12-22 the alpha cord
+        # slipped in pulses of 150 and 200 mA but not of 100 mA, and at about 75 mA against the stop at alpha = -9.4 deg.
+        self.max_current = 100      # Max goal current to send to the servos (mA)
+        self.low_alpha = np.deg2rad(-8.0)     # Below this alpha...
+        self.max_current_low_alpha = 60       # ...this is the max current that lowers alpha further (mA)
         self.alpha_fac = -1.0       # Scaling factor for servo 0 current
         self.beta_fac = -1.0        # Scaling factor for servo 1 current
 
@@ -357,12 +361,18 @@ class CyberrunnerGym(gym.Env):
         raise RuntimeError(f"The board could not be reset: {problem}. "
                            "Check the motors, the camera and that all 4 markers on the board are visible.")
 
+    def _action_to_currents(self, action):
+        """Convert a relative action to servo currents (mA). Positive currents raise alpha and beta, respectively."""
+        currents = np.clip(np.asarray(action, dtype=np.float64), -1.0, 1.0) * self.max_current
+        if self.obs["states"][0] < self.low_alpha:    # The most recent observation, before normalization
+            currents[0] = max(currents[0], -self.max_current_low_alpha)
+        return currents
+
     def _send_action(self, action):
         # Scale the action
-        action = action.copy()
-        action *= self.max_current
-        vel_1 = self.alpha_fac * action[0]  # TODO define these as parameters
-        vel_2 = self.beta_fac * action[1]
+        currents = self._action_to_currents(action)
+        vel_1 = self.alpha_fac * currents[0]  # TODO define these as parameters
+        vel_2 = self.beta_fac * currents[1]
 
         # Convert to message and publish
         msg = DynamixelVel()

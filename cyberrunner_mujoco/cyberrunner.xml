@@ -33,39 +33,46 @@
 
         <!-- Tilt joints, each driven by a DYNAMIXEL XL330-M077-T on the labyrinth knob shaft (see the drive parameters below).
              Model units: torque in g*cm^2/s^2 (1 N*m = 1e7), inertia in g*cm^2 (1 kg*m^2 = 1e7).
-             N = knob_ratio = 30 (servo shaft rotation per plate rotation, NOT MEASURED: see the custom numerics).
-             armature:     reflected rotor inertia, J_rotor * (gear_ratio * N)^2 = 0.2 g*cm^2 * (77.5 * 30)^2 = 1.08e6 g*cm^2
-                           (J_rotor ~0.2 g*cm^2 is an estimate for the XL330's cored motor, which ROBOTIS does not publish).
-                           It dominates the plate's own inertia (4.5e4 and 2.0e4 g*cm^2).
-             frictionloss: dry friction of the servo gearbox at the servo shaft, ~0.01 N*m (~5 % of the 0.215 N*m stall
-                           torque; estimate, not in the datasheet), times N: 0.3 N*m = 3e6 at the plate.
-             Joint limits: stiff (2 ms time constant) and critically damped, like the wooden frames hitting their stops,
-                           instead of MuJoCo's soft default, which let the plate overshoot by several degrees and bounce. -->
+             The per-axis values are on the joints and motors, with N = knob_ratio_alpha / knob_ratio_beta and
+             Kt = 0.215 N*m / 1.47 A = 0.1463 N*m/A (datasheet torque constant at 5 V). They were fitted to current pulses
+             of 80 to 200 mA on the robot (2026-12-22), with the friction at rest from the measured breakaway current:
+             armature:     inertia of the drive in addition to the plate's own (4.5e4 and 2.0e4 g*cm^2). The fit gives none
+                           for alpha, whose cord is elastic.
+             frictionloss: dry friction at rest, 30 mA * Kt * N. While the servo turns, sim_env.py lowers it (see below).
+             damping:      friction that grows with speed, 11.6 (alpha) and 9.3 (beta) mA per rad/s of the servo, * Kt * N^2.
+             Joint limits: the tilt at which the board stopped on the robot; stiff (2 ms time constant) and critically damped,
+                           like the wooden frames hitting their stops, instead of MuJoCo's soft default, which let the plate
+                           overshoot by several degrees and bounce.
+             Dry friction: stiff as well. With MuJoCo's default, a joint loaded below its friction creeps fast enough for the
+                           stick-slip model to take it for turning, and the plate runs away. -->
         <default class="tilt">
-            <joint type="hinge" range="-8 8" limited="true" armature="1.08e6" frictionloss="3e6"
-                   solreflimit="0.002 1" solimplimit="0.99 0.999 0.0005 0.5 2"/>
+            <joint type="hinge" limited="true" solreflimit="0.002 1" solimplimit="0.99 0.999 0.0005 0.5 2"
+                   solreffriction="0.002 1" solimpfriction="0.99 0.999 0.001 0.5 2"/>
             <!-- ctrl is the servo's Goal Current in mA, limited to its Current Limit (1750 mA).
-                 gear: plate torque per mA = N * Kt * 1e-3 A/mA * 1e7 = 30 * 0.1463 * 1e4 = 43,880, with the datasheet torque
-                       constant at 5 V, Kt = 0.215 N*m / 1.47 A = 0.1463 N*m/A (servo output shaft, input current).
+                 gear (on the motors): plate torque per mA = N * Kt * 1e-3 A/mA * 1e7.
                  The servo's speed-torque limit (it cannot hold the current once back-EMF eats the 5 V supply) depends
                  on the joint velocity, so the simulation (cyberrunner_dreamer/sim_env.py) applies it to ctrl each step. -->
-            <motor ctrllimited="true" ctrlrange="-1750 1750" gear="43880"/>
+            <motor ctrllimited="true" ctrlrange="-1750 1750"/>
         </default>
     </default>
 
     <!-- Drive parameters read by cyberrunner_dreamer/sim_env.py. XL330-M077-T values are from the ROBOTIS e-Manual
          (https://emanual.robotis.com/docs/en/dxl/x/xl330-m077/), at the recommended 5.0 V supply.
-         If you change knob_ratio, also update armature, frictionloss and gear in the "tilt" class (sim_env.py checks gear). -->
+         If you change a knob_ratio, also update range, armature, frictionloss, damping and gear of that axis (sim_env.py checks gear). -->
     <custom>
         <numeric name="xl330_stall_torque" data="0.215"/>      <!-- N*m at 5.0 V -->
         <numeric name="xl330_stall_current" data="1470"/>      <!-- mA at 5.0 V -->
         <numeric name="xl330_no_load_speed" data="40.11"/>     <!-- rad/s at 5.0 V (383 rev/min) -->
         <numeric name="xl330_gear_ratio" data="77.5"/>
         <numeric name="xl330_current_limit" data="1750"/>      <!-- mA, Current Limit(38) default and maximum -->
-        <!-- Servo (knob) shaft rotation per plate rotation, through the labyrinth's own knob mechanism.
-             NOT MEASURED: 30 means a full knob turn tilts the plate by 12 degrees. Measure it by turning a knob
-             from stop to stop while reading the plate angle from the state estimator. -->
-        <numeric name="knob_ratio" data="30"/>
+        <!-- Servo (knob) shaft rotation per plate rotation, through the labyrinth's knob and cord mechanism.
+             Measured on the robot on 2026-12-22: servo encoder against the plate angle from the state estimator. -->
+        <numeric name="knob_ratio_alpha" data="10.4"/>
+        <numeric name="knob_ratio_beta" data="12.7"/>
+        <!-- Stick-slip: the dry friction falls from frictionloss at rest to this fraction of it as the servo starts to turn,
+             like exp(-speed / stick_slip_speed), with the speed in rad/s at the servo. -->
+        <numeric name="sliding_friction_fraction" data="0.03"/>
+        <numeric name="stick_slip_speed" data="0.1"/>
     </custom>
 
     <option gravity="0 0 -980.665" timestep="0.0005" integrator="implicitfast"/>   <!-- Gravity units are cm/s^2 -->
@@ -95,7 +102,8 @@
             <geom type="cylinder" size="1.6" fromto="33.2 13.7 -5.0 35.2 13.7 -5.0" class="walls"/>
 
             <body name="middle_frame" childclass="frame" pos="1 1 -0.2">
-                <joint name="y_rot" class="tilt" axis="0 1 0" pos="15.6 0 -1.0"/>
+                <!-- alpha = -y_rot: -9.4 to 9.1 degrees -->
+                <joint name="y_rot" class="tilt" axis="0 1 0" pos="15.6 0 -1.0" range="-9.1 9.4" armature="0" frictionloss="456300" damping="1827000"/>
 
                 <!-- Middle Frame -->
                 <geom type="box" pos="15.6 0.4 -1.0" size="15.6 0.4 1.0"/>
@@ -104,7 +112,8 @@
                 <geom type="box" pos="30.8 13.3 -1.0" size="0.4 12.5 1.0"/>
 
                 <body name="inner_frame" childclass="frame" pos="1.05 1 -0.1">
-                    <joint name="x_rot" class="tilt" axis="1 0 0" pos="0 12.3 -1.0"/>
+                    <!-- beta = x_rot -->
+                    <joint name="x_rot" class="tilt" axis="1 0 0" pos="0 12.3 -1.0" range="-6.8 6.0" armature="55000" frictionloss="557200" damping="2187000"/>
 
                     <!-- Inner Frame -->
                     <geom type="box" pos="14.55 0.4 -1.0" size="13.75 0.4 1.0"/>
@@ -137,7 +146,7 @@
 
     <actuator>
         <!-- Current-controlled XL330-M077-T servos (Operating Mode 0), ctrl = Goal Current in mA. -->
-        <motor name="tilt_y" joint="x_rot" class="tilt"/>
-        <motor name="tilt_x" joint="y_rot" class="tilt"/>
+        <motor name="tilt_y" joint="x_rot" class="tilt" gear="18575"/>
+        <motor name="tilt_x" joint="y_rot" class="tilt" gear="15211"/>
     </actuator>
 </mujoco>

@@ -21,4 +21,4 @@ python -m mujoco.viewer --mjcf=cyberrunner.xml
 
 The generated files are in the repository. After changing the layout, regenerate them in this folder with `python generate_assets.py` (needs Pillow).
 
-The ball collides with the convex hull of the board mesh, so it does not fall into the holes in MuJoCo. The simulated environment detects holes geometrically instead. The knob mechanism's ratio (`knob_ratio`) is set to 30 but has not been measured.
+The ball collides with the convex hull of the board mesh, so it does not fall into the holes in MuJoCo. The simulated environment detects holes geometrically instead. The knob ratios, tilt ranges, friction and drive inertia were measured on or fitted to the robot on 2026-12-22.

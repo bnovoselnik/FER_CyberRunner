@@ -15,16 +15,15 @@ Differences from the real robot to keep in mind:
   delayed, noisy, and occasionally missing. As in CyberrunnerGym, everything the agent gets (states, path, ball
   image) and the reward and termination are computed from that observation, not from the true state.
 - As on the real robot, an action is a relative current command: +/-1 is +/-max_current mA of Goal Current
-  (200 mA, from CyberrunnerGym) for a current-controlled DYNAMIXEL XL330-M077-T. The model turns current into plate
+  (100 mA, from CyberrunnerGym; less near the lower alpha stop) for a current-controlled DYNAMIXEL XL330-M077-T. The model turns current into plate
   torque with the datasheet torque constant, and this class applies the servo's speed-torque limit at 5 V each
-  physics step. Rotor inertia and gearbox friction are reflected to the plate as joint armature and frictionloss.
+  physics step, and lowers the dry friction while the servo turns (stick-slip).
   See the "tilt" default class and the custom numerics in cyberrunner.xml for the values and where they come from.
-- The knob mechanism's ratio (servo rotation per plate rotation, knob_ratio in the model) has not been measured,
-  and the rotor inertia and gearbox friction are estimates; masses come from the CAD geometry and nominal densities.
-  Nothing has been fitted to the real robot.
-- The sign convention (+action[0] -> +alpha, +action[1] -> +beta) follows the estimator's angle definitions, not
-  measurements of the mounted motors, which don't exist yet. The servo's internal current loop, the serial bus
-  and the camera add latency on the real robot that the simulation doesn't model.
+- The knob ratios (servo rotation per plate rotation), tilt ranges, drive inertia and friction were measured on or
+  fitted to the robot on 2026-12-22. Masses come from the CAD geometry and nominal densities.
+- Not modelled: the elastic cords between the servos and the plate, which can slip, and which may be why the real
+  alpha axis follows its servo later than beta does (by up to ~30 ms).
+- The sign convention (+action[0] -> +alpha, +action[1] -> +beta) is that of the robot (checked on 2026-12-22).
 
 Requires the ROS environment to be sourced (for the path file in the package's share directory) and `mujoco`.
 The model file is found next to this package in the source tree (colcon --symlink-install), or set
@@ -101,11 +100,11 @@ class CyberrunnerSimGym(CyberrunnerGym):
     # Sensor model that approximates the real robot (pass as gym.make("cyberrunner-sim-v0", **REALISTIC_SENSING)).
     # Noise: robust standard deviation of the frame-to-frame jitter in the 2026-12-04 manual maze runs
     #   (ball 0.10-0.12 mm, plate angles 0.04-0.05 deg).
-    # Delays: NOT MEASURED (needs the motors). obs_delay ~ half the auto exposure (<= 16.7 ms) + USB transfer of a
-    #   1920x1200 UYVY frame (~1 frame) + conversion + estimator (4.8 ms mean, measured) + ROS. action_delay ~ policy
-    #   + ROS + serial bus (1 Mbps) + the servo's current loop.
+    # Delays (2026-12-22): obs_delay is the lag of the received beta estimates behind the servo's encoder. action_delay
+    #   is 9 ms from a current command on the serial bus to half that current, plus ~3 ms (estimated) for ROS and the
+    #   writes to both servos.
     # Dropouts: 2 single-frame misses in ~3200 frames. CyberrunnerGym rides out gaps shorter than max_missed_frames.
-    REALISTIC_SENSING = dict(obs_delay=0.030, action_delay=0.010, pos_noise=0.0001, angle_noise=np.radians(0.05),
+    REALISTIC_SENSING = dict(obs_delay=0.038, action_delay=0.012, pos_noise=0.0001, angle_noise=np.radians(0.05),
                              dropout_prob=6e-4)
 
     # Simulated time doesn't depend on how fast step() is called, so CyberrunnerGym's 55 Hz warning doesn't apply
@@ -209,17 +208,21 @@ class CyberrunnerSimGym(CyberrunnerGym):
         # Servo parameters (XL330-M077-T datasheet values at 5 V, and the knob mechanism's ratio) from the model
         def numeric(name):
             return float(m.numeric(name).data[0])
-        self.knob_ratio = numeric("knob_ratio")
+        knob_ratio = {self._act_alpha: numeric("knob_ratio_alpha"), self._act_beta: numeric("knob_ratio_beta")}
         self.stall_current = numeric("xl330_stall_current")    # mA
         self.no_load_speed = numeric("xl330_no_load_speed")    # rad/s at the servo shaft
         self.current_limit = numeric("xl330_current_limit")    # mA
-        # Plate torque per mA in model units (g*cm^2/s^2; 1 N*m = 1e7): N*m/mA at the servo shaft, times the knob ratio
-        torque_per_ma = numeric("xl330_stall_torque") / self.stall_current * 1e7 * self.knob_ratio
-        for act in (self._act_alpha, self._act_beta):
+        self.sliding_friction_fraction = numeric("sliding_friction_fraction")
+        self.stick_slip_speed = numeric("stick_slip_speed")    # rad/s at the servo shaft
+        for act, ratio in knob_ratio.items():
+            # Plate torque per mA in model units (g*cm^2/s^2; 1 N*m = 1e7): N*m/mA at the servo shaft, times the knob ratio
+            torque_per_ma = numeric("xl330_stall_torque") / self.stall_current * 1e7 * ratio
             if not np.isclose(m.actuator_gear[act, 0], torque_per_ma, rtol=0.01):
                 raise ValueError(f"Actuator gear {m.actuator_gear[act, 0]:.0f} in {self.model_path.name} does not match "
-                                 f"the drive parameters (expected {torque_per_ma:.0f}). Update the 'tilt' class.")
-        self._joint_dof = {self._act_alpha: self._y_rot_dof, self._act_beta: self._x_rot_dof}
+                                 f"the drive parameters (expected {torque_per_ma:.0f}). Update the motor's gear.")
+        # Per actuator: its joint's dof, the knob ratio, and the dry friction at rest
+        self._drives = {act: (dof, knob_ratio[act], float(m.dof_frictionloss[dof]))
+                        for act, dof in ((self._act_alpha, self._y_rot_dof), (self._act_beta, self._x_rot_dof))}
         self._current_cmd = np.zeros(m.nu)    # Goal Current per actuator (mA), in joint direction
 
         # Sensor model: past joint positions for delayed observations (one per physics step), and actions in flight
@@ -248,7 +251,7 @@ class CyberrunnerSimGym(CyberrunnerGym):
 
     def _send_action(self, action):
         """Convert a relative action in [-1, 1]^2 to Goal Current commands (mA), as CyberrunnerGym does for the servos."""
-        i = np.clip(np.asarray(action, dtype=np.float64), -1.0, 1.0) * self.max_current
+        i = self._action_to_currents(action)
         cmd = np.zeros_like(self._current_cmd)
         cmd[self._act_alpha] = -i[0]   # alpha = -y_rot
         cmd[self._act_beta] = i[1]
@@ -257,17 +260,24 @@ class CyberrunnerSimGym(CyberrunnerGym):
         else:
             self._pending_cmds.append((self._physics_step + self._action_delay_steps, cmd))
 
-    def _apply_motor_limits(self):
+    def _apply_drive_model(self):
         """
-        Set the actuator currents: the commanded Goal Current, limited by what the servo can drive at its present speed.
+        Set the actuator currents and the dry friction for the present speed of the servos.
 
         In current control mode the servo drives the commanded current until the back-EMF leaves too little of the
         5 V supply. The DC motor line through the datasheet's stall and no-load points gives the reachable range:
         stall_current * (-1 - w / w0) <= i <= stall_current * (1 - w / w0), w being the servo shaft speed.
+
+        The dry friction is highest at rest and falls to a small fraction as the servo starts to turn, so the plate
+        sticks and then jumps, as on the robot. The friction that grows with speed is the joint damping in the model.
         """
-        d = self.data
-        for act, dof in self._joint_dof.items():
-            w = d.qvel[dof] * self.knob_ratio / self.no_load_speed
+        m, d = self.model, self.data
+        for act, (dof, ratio, friction) in self._drives.items():
+            speed = d.qvel[dof] * ratio    # rad/s at the servo shaft
+            sliding = self.sliding_friction_fraction
+            m.dof_frictionloss[dof] = friction * (sliding + (1.0 - sliding) * np.exp(-abs(speed) / self.stick_slip_speed))
+
+            w = speed / self.no_load_speed
             hi = min(self.current_limit, self.stall_current * (1.0 - w))
             lo = max(-self.current_limit, self.stall_current * (-1.0 - w))
             d.ctrl[act] = min(max(self._current_cmd[act], lo), hi)
@@ -278,7 +288,7 @@ class CyberrunnerSimGym(CyberrunnerGym):
         for _ in range(self.n_substeps):
             while self._pending_cmds and self._pending_cmds[0][0] <= self._physics_step:
                 self._current_cmd = self._pending_cmds.popleft()[1]
-            self._apply_motor_limits()
+            self._apply_drive_model()
             mujoco.mj_step(m, d)
             self._physics_step += 1
             if self._obs_delay_steps:

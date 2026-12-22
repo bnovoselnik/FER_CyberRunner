@@ -10,7 +10,7 @@ CyberRunner includes a MuJoCo simulation of the labyrinth. You can use it to try
 
 !!! note "Note"
 
-    The simulation is not fitted to the real robot yet (see [Limitations](#limitations)).
+    The servo and tilt model was fitted to the robot on 2026-12-22. The ball's motion has not been compared with the robot yet (see [Limitations](#limitations)).
 
 ## Installation
 
@@ -46,8 +46,8 @@ By default, sensing is ideal: each observation holds the exact, current ball pos
 
 | Option | Meaning | `--realistic` value |
 | --- | --- | --- |
-| `--obs-delay MS` | Age of each observation | 30 ms (estimated) |
-| `--action-delay MS` | Delay from an action to the servos | 10 ms (estimated) |
+| `--obs-delay MS` | Age of each observation | 38 ms (measured) |
+| `--action-delay MS` | Delay from an action to the servos | 12 ms (9 ms measured, 3 ms estimated) |
 | `--pos-noise MM` | Ball position noise, standard deviation per axis | 0.1 mm (measured) |
 | `--angle-noise DEG` | Plate angle noise, standard deviation | 0.05° (measured) |
 | `--dropout P` | Probability that a frame misses the ball | 6e-4 (measured) |
@@ -58,7 +58,7 @@ By default, sensing is ideal: each observation holds the exact, current ball pos
     ~/cyberrunner_ws/virtual_env/bin/python -m cyberrunner_dreamer.sim_demo --obs-delay 30 --pos-noise 0.1
     ~/cyberrunner_ws/virtual_env/bin/python -m cyberrunner_dreamer.sim_demo --realistic --obs-delay 15
 
-The noise and dropout values were measured from manual runs on the robot. The delays are estimates, because the motors were not mounted yet. The path follower's gains are tuned for ideal sensing, and it fails with the full `--realistic` preset.
+The noise and dropout values were measured from manual runs on the robot, and the delays with the mounted motors. The path follower's gains are tuned for ideal sensing, and it usually loses the ball in a hole with the full `--realistic` preset.
 
 ## Training in the simulation
 
@@ -105,16 +105,15 @@ The constructor also takes `obs_delay`, `action_delay` (s), `pos_noise` (m), `an
 
 ## The model
 
-* **Servos.** Each tilt axis is driven by a model of a current-controlled DYNAMIXEL XL330-M077-T. An action of ±1 is ±200 mA of Goal Current, as on the robot. The model converts current to plate torque with the datasheet torque constant (0.215 N·m stall torque at 1.47 A, 5 V). The environment limits the torque with the servo's speed–torque line (383 rpm no-load speed) and with the 1750 mA current limit. The rotor inertia and gearbox friction are reflected to the plate as joint armature and friction loss. The values and their sources are in the `tilt` default class and the `<custom>` numerics of `cyberrunner.xml`.
-* **Joint limits.** The plate tilts at most ±8°, with stiff, critically damped limits, so fast or random actions don't launch the ball.
+* **Servos.** Each tilt axis is driven by a model of a current-controlled DYNAMIXEL XL330-M077-T. An action of ±1 is ±100 mA of Goal Current, as on the robot, and at most 60 mA for lowering alpha further below −8°. The model converts current to plate torque with the datasheet torque constant (0.215 N·m stall torque at 1.47 A, 5 V). The environment limits the torque with the servo's speed–torque line (383 rpm no-load speed) and with the 1750 mA current limit. The servo turns 10.4 (alpha) or 12.7 (beta) times as far as the plate. The drive has a friction of 30 mA at rest, which nearly vanishes once the servo turns (stick-slip), and a friction that grows with speed. The ratios were measured on the robot, and the friction and inertia fitted to current pulses. The values and their sources are in `cyberrunner.xml`.
+* **Joint limits.** The plate tilts from −9.4° to 9.1° (alpha) and from −6.8° to 6.0° (beta), where the board stops on the robot, with stiff, critically damped limits, so fast or random actions don't launch the ball.
 * **Holes.** MuJoCo collides the ball with the convex hull of the board mesh, so the ball would roll over the holes. Instead, the environment ends the episode when the ball's centre comes within `hole_radius` (7.5 mm) of a hole centre.
 * **Units.** The model uses centimetres and grams. The environment converts to metres for observations.
 
 ## Limitations
 
-* The knob mechanism's ratio (`knob_ratio`, servo rotation per plate rotation) is set to 30 but has **not been measured**. The rotor inertia and gearbox friction are estimates, and the masses come from CAD geometry and nominal densities. Nothing has been fitted to the real robot yet.
-* The sign convention of the actions follows the state estimator's angle definitions, not measurements of the mounted motors.
-* The observation and action delays in `REALISTIC_SENSING` are estimates. Measure them on the robot before relying on them.
+* The elastic cords between the servos and the plate are not modelled. On the robot they can slip, and the alpha axis follows its servo up to about 30 ms later than beta does.
+* The masses come from CAD geometry and nominal densities. The ball's rolling and its contact with the walls have not been compared with the robot.
 
 ## Viewing and regenerating the model
 
