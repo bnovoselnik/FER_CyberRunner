@@ -18,6 +18,9 @@ Changes in this fork, on top of STAC_CyberRunner:
 - Manual control with the keyboard, on the robot or in the simulation (`ros2 run cyberrunner_dreamer manual`, `manual_launch.xml`).
 - A PD controller that solves the maze (key `P` in the manual control). It frees a stuck ball with short kicks, avoids exciting the board's swinging, and corrects for the measured unevenness of the board (`data/board_slopes.npz`).
 - The Dynamixel node accepts servo velocities (`cyberrunner_dynamixel/servo_velocity`), and no longer crashes when it exits.
+- New parts to 3D-print: motor shaft couplers V4 and V5, which are clamped to the labyrinth shaft with M2 bolts instead of being fitted with heat, motor mounting brackets with the FER logo, and a bracket for the TechNexion camera.
+- The motor brackets are attached to the labyrinth with M4 bolts in threaded wood inserts.
+- The camera scaffolding is attached to the labyrinth with T-nuts and M4 bolts, without a 3D-printed part.
 - Documentation updated for this fork.
 
 Changes in STAC_CyberRunner, on top of CyberRunner v0.1.0, include Ubuntu 24.04 and ROS 2 Jazzy, the migration to Gymnasium, pinned DreamerV3 dependencies, the MuJoCo model of the labyrinth, and a reworked Dynamixel node and board reset.

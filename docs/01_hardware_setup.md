@@ -21,27 +21,30 @@ Hardware Setup
 * 1x <a href="https://www.robotis.us/u2d2-power-hub-board-set/" target="_blank">ROBOTIS U2D2 Power Hub Board</a>
 * 3x wires to extend cable to reach between both motors
 * 1x 5V3A Power Supply (2.5mm ID / 5.5mm OD) - <a href="https://www.amazon.com/Supply-Adapter-100-240V-Replacement-Transformer/dp/B0B524GZMN" target="_blank">example</a>
-* 2x <a href="assets/motors/motor_shaft_coupler.step" target="_blank">Motor couplings</a> (to 3d print)
-    Note: These couplings may break after being coupled to the motor. We recommend to print 2x extra.
-* 2x <a href="assets/motors/motor_mounting_bracket.step" target="_blank">Motor mounting brackets</a> (to 3d print)
+* 2x motor couplings (to 3d print), in one of these versions. V4 and V5 are clamped to the labyrinth shaft with M2 bolts, so they need no heating. Both work; our robot uses V5.
+    * <a href="assets/motors/motor_shaft_coupler_V5.step" target="_blank">V5</a>: a slotted sleeve and a separate clamp ring, tightened with 1 bolt
+    * <a href="assets/motors/motor_shaft_coupler_V4.step" target="_blank">V4</a>: a body and a separate clamp half, tightened with 2 bolts
+    * <a href="assets/motors/motor_shaft_coupler.step" target="_blank">Original</a>: pressed onto the shaft, if necessary with heat. It may break after being coupled to the motor, so we recommend to print 2x extra.
+* To clamp the couplings to the labyrinth shafts (not needed for the original):
+    * V5: 2x M2x8 bolts (DIN 912) and 2x M2 nuts (DIN 934)
+    * V4: 4x M2 bolts and 4x M2 nuts (M2x10 should fit, estimated from the CAD model)
+* 2x <a href="assets/motors/motor_mounting_bracket_FER.step" target="_blank">Motor mounting brackets with the FER logo</a> (to 3d print), or the <a href="assets/motors/motor_mounting_bracket.step" target="_blank">original brackets</a>
 * 8x M2x6 B610 bolts fix couplers to the motors (included with motors)
-* 4x M3x10 bolts to mount bracket to the labyrinth
+* 4x threaded wood inserts M4x8 and 4x M4x10 bolts to mount the brackets with the FER logo to the labyrinth (original brackets: 4x M3x10 bolts)
 * Heat shrink
 
 
 ### Camera
-* 1x TechNexion VCS-AR0234-C USB3 camera. This fork uses it at 1920 × 1200, MJPEG at 60 fps, on a USB 3 port. The original CyberRunner used the <a href="https://www.e-consystems.com/industrial-cameras/ar0234-usb3-global-shutter-camera.asp#" target="_blank">e-con See3CAM_24CUG</a> (with enclosure), which has the same AR0234 sensor. The mounting plate below was designed for the See3CAM_24CUG.
-* 1x <a href="assets/camera/camera_mounting_plate.step" target="_blank">Camera mounting plate</a> 
-* 1x <a href="assets/camera/camera_assembly_mount.step" target="_blank">Camera assembly bracket</a>
-* 4x M2x8 bolts to attach the camera to the mounting plate
+* 1x TechNexion VCS-AR0234-C USB3 camera. This fork uses it at 1920 × 1200, MJPEG at 60 fps, on a USB 3 port. The original CyberRunner used the <a href="https://www.e-consystems.com/industrial-cameras/ar0234-usb3-global-shutter-camera.asp#" target="_blank">e-con See3CAM_24CUG</a> (with enclosure), which has the same AR0234 sensor.
+* 1x <a href="assets/camera/camera_bracket_FER_v2.step" target="_blank">Camera bracket</a> for the TechNexion VCS-AR0234-C (to 3d print). For the See3CAM_24CUG, print the original <a href="assets/camera/camera_mounting_plate.step" target="_blank">camera mounting plate</a> instead.
+* 4x M3x8 bolts to attach the camera to the camera bracket (original mounting plate: 4x M2x8)
+* 1x 90-degree USB-C male to USB-C female adapter, rated for 10 Gbps, because the USB port is on the top of the camera, inside the bracket. We use <a href="https://www.amazon.de/-/en/dp/B0F9YFLVJN" target="_blank">this one from UGREEN</a>.
 * 2x 2020 T-slotted Aluminum with lengths of 40 cm and 20 cm
-* 7x L-brackets for T-slotted aluminum, size M5
-* 9x T-slot nuts, size M5
-* 9x T-slot bolts, size M5x8
-* 2x T-slot bolts, size M4x10, to attach the mounting plate to the L-brackets
-* 4x M2.5x10 bolts to attach the assembly bracket to the labyrinth
-* 3x M3x8 bolts to mount the camera assembly to the bracket on the labyrinth
-* 3x M3 washers to sit between the bolts and the L-brackets that attach to the assembly bracket
+* 5x L-brackets for T-slotted aluminum, size M5 (original mounting plate: 7x)
+* 7x T-slot nuts, size M5 (original mounting plate: 9x)
+* 7x T-slot bolts, size M5x8 (original mounting plate: 9x)
+* 1x M5 bolt and T-slot nut to attach the camera bracket to the aluminum profile (original mounting plate: 2x T-slot bolts, size M4x10, to attach it to the L-brackets)
+* 3x M4 T-nuts for wood (with prongs) and 3x M4x10 bolts to attach the scaffolding to the labyrinth
 
 !!! note "Information"
     One of the ends of the 40 cm T-slotted aluminum parts needs to be tapped for an M5 bolt. 
@@ -58,14 +61,22 @@ Hardware Setup
 ![knobs](img/knobs.jpg)
 <br><br>
 
-2. Secure the motor couplers to the motors using the provided M2x6 bolts.
+2. Secure the motor couplers to the motors using the provided M2x6 bolts. With V5, attach the slotted sleeve to the motor first and then put the clamp ring on, because the ring partly covers the bolts. The first picture shows the original couplers, the second one the sleeves and clamp rings of V5.
 ![newcouplers](img/newcouplings.jpg)
+![couplerv5](img/coupler_v5_parts.jpg)
 <br><br>
 
-3. Drill pilot holes on the labyrinth to prepare for the installation of the motor housings. 
+3. Prepare the holes for the motor housings (brackets). Mark the two holes of each bracket on the labyrinth's wooden frame, drill them with a 5 mm drill bit and screw in the M4x8 threaded inserts. T-nuts, as used for the camera scaffolding below, are not possible here: the holes are below the labyrinth board, which can't be tilted out of the way. Be careful: the wooden panel is only 8 mm thick, as long as the inserts, so the holes have to go all the way through. (For the original brackets, drill pilot holes for the M3x10 bolts.)
 <br><br>
 
-4. Connect the motors to the labyrinth shafts. If necessary, slightly heat the couplers with a heat gun or hair dryer to assist with the fitting. Slide the 3D-printed housings over the motors and secure the motor housings to the labyrinth with the M3x10 bolts.
+4. Connect the motors to the labyrinth shafts:
+    * V5: push the coupler, with the clamp ring on it, onto the shaft. Put the M2 nut into its slot on one side of the ring and tighten the M2x8 bolt from the other side.
+    * V4: slide the coupler onto the shaft, put the clamp half on and tighten the two M2 bolts evenly.
+    * Original: press the coupler onto the shaft. If necessary, slightly heat it with a heat gun or hair dryer to assist with the fitting.
+
+    Slide the 3D-printed housings over the motors and secure them to the inserts in the labyrinth with the M4x10 bolts (original brackets: M3x10 bolts). The first two pictures show the V5 coupler and the bracket with the FER logo, the last one the original version.
+![couplerv5mounted](img/coupler_v5_mounted.jpg)
+![motorbracketfer](img/motor_bracket_FER.jpg)
 ![newnuts](img/newhousing.jpg)
 <br><br>
 
@@ -101,20 +112,30 @@ Hardware Setup
 
 ### Camera
 
-The camera has to be have a stable view of the whole labyrinth. This can be done with a scaffolding made with 2020 T-slotted Aluminum and a 3D-Printed camera mounting plate as described below.
+The camera has to be have a stable view of the whole labyrinth. This can be done with a scaffolding made with 2020 T-slotted Aluminum and a 3D-printed camera bracket as described below. The pictures of the scaffolding show the original mounting plate and camera.
 ![cameraparts](img/camera_scaffolding_parts.jpg)
 
 
-1. Tap one end of the 40 cm T-slotted aluminum to fit a M5 bolt. Mount the camera to the mounting plate with four M2x8 bolts and assmble the aluminum profiles as shown in the picture.  
+1. Tap one end of the 40 cm T-slotted aluminum to fit a M5 bolt. Mount the camera in the camera bracket with four M3x8 bolts through the holes in its sides. Plug the 90-degree USB-C adapter into the top of the camera, so that the cable leaves through the opening in the side of the bracket. Then attach the bracket to the aluminum profile with one M5 bolt through the slot in its top, into a T-slot nut in the profile. To adjust the camera position in both axes, loosen the bolt and slide the bracket along the profile, or across it along the slot. (With the original mounting plate, use four M2x8 bolts for the camera.) Assemble the aluminum profiles as shown in the picture.  
 ![cameramount](img/cameramountnew.jpg)
+![camerabracketfer](img/camera_bracket_FER.jpg)
+![camerausbadapter](img/camera_usb_adapter.jpg)
 <br><br>
 
-2. Secure the camera assembly bracket to the labyrinth using four M2.5x10 bolts. Ensure that the bracket is centered. Note that the shaft for the knob on the opposite end is not centered with respect to the playing area.
-![camerabracket](img/camera_bracket.jpg)
+2. Hold the scaffolding against the outside of the labyrinth's wooden frame and mark the holes of the three lower L-brackets: one on each side of the profile and one below it. Ensure that the profile is centered with respect to the playing area. Note that the shaft for the knob on the opposite end is not centered with respect to the playing area. Drill the three holes through the frame with a 5 mm drill bit, and press or hammer the T-nuts in from the inside of the frame. They must not touch the moving parts of the labyrinth.
 <br><br>
 
-3. Mount the camera assembly to the labyrinth board using three M3x8 bolts and M3 washers. Adjust the height of the camera so the distance between the bottom of the lens and the labyrinth playing area is approximately 25cm.
+3. Bolt the three L-brackets to the T-nuts from the outside with M4x10 bolts. The picture shows the L-brackets from the outside, the two upper T-nuts from the inside, and the lower T-nut from below.
+![cameratnuts](img/camera_scaffolding_tnuts.jpg)
+<br><br>
+
+4. Adjust the height of the camera so the distance between the bottom of the lens and the labyrinth playing area is approximately 25cm. The picture is from the original instructions.
 ![camerafix](img/camerafixnew.jpg) 
+
+!!! note "Original mounting"
+    The original instructions attach the scaffolding with a 3D-printed <a href="assets/camera/camera_assembly_mount.step" target="_blank">camera assembly bracket</a>, which is fixed to the labyrinth with four M2.5x10 bolts; the L-brackets are bolted to it with three M3x8 bolts and M3 washers. We use T-nuts instead, because machine bolts don't hold well directly in wood.
+
+    ![camerabracket](img/camera_bracket.jpg)
 
 <!-- !!! Warning
 
@@ -145,7 +166,7 @@ Next, blue markers are placed on the labyrinth to estimate the inclination angle
 3. The U2D2 communicates the computed actions from the computer to the motors. Connect it to the computer with the USB Micro-B cable provided in the Starter Kit.
 
 
-4. Connect the camera to a USB 3 port of the computer with the included USB cable.
+4. Connect the camera to a USB 3 port of the computer with the included USB cable, through the 90-degree adapter if you use the camera bracket for the TechNexion camera.
 
 
 5. Plug in the 5V Power Supply and connect it to the U2D2 Power Hub to power the motors.
