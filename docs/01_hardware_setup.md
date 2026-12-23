@@ -38,7 +38,7 @@ Hardware Setup
 * 1x TechNexion VCS-AR0234-C USB3 camera. This fork uses it at 1920 × 1200, MJPEG at 60 fps, on a USB 3 port. The original CyberRunner used the <a href="https://www.e-consystems.com/industrial-cameras/ar0234-usb3-global-shutter-camera.asp#" target="_blank">e-con See3CAM_24CUG</a> (with enclosure), which has the same AR0234 sensor.
 * 1x <a href="assets/camera/camera_bracket_FER_v2.step" target="_blank">Camera bracket</a> for the TechNexion VCS-AR0234-C (to 3d print). For the See3CAM_24CUG, print the original <a href="assets/camera/camera_mounting_plate.step" target="_blank">camera mounting plate</a> instead.
 * 4x M3x8 bolts to attach the camera to the camera bracket (original mounting plate: 4x M2x8)
-* 1x 90-degree USB-C male to USB-C female adapter, rated for 10 Gbps, because the USB port is on the top of the camera, inside the bracket. We use <a href="https://www.amazon.de/-/en/dp/B0F9YFLVJN" target="_blank">this one from UGREEN</a>.
+* 1x 90-degree USB-C male to USB-C female adapter, rated for 10 Gbps, because the USB port is on the top of the camera, inside the bracket. We use <a href="https://www.amazon.de/-/en/dp/B0FNCT8NS7" target="_blank">this one from UGREEN</a>.
 * 2x 2020 T-slotted Aluminum with lengths of 40 cm and 20 cm
 * 5x L-brackets for T-slotted aluminum, size M5 (original mounting plate: 7x)
 * 7x T-slot nuts, size M5 (original mounting plate: 9x)
