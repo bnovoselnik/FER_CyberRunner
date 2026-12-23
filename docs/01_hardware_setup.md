@@ -4,7 +4,7 @@ Hardware Setup
 ## List of Components
 
 ### Tools
-* 3D-Printer access and PLC filament (Tested with Bambu X1E)
+* 3D-Printer access and filament. We printed all parts in PETG on a Bambu Lab X2D (the original instructions: PLA, tested with a Bambu X1E)
 * Toolkit with Allen wrenches, screwdrivers, and a handheld drill
 * Wire cutters and strippers
 * Soldering iron
