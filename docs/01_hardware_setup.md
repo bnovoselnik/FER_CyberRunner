@@ -27,7 +27,7 @@ Hardware Setup
     * <a href="assets/motors/motor_shaft_coupler.step" target="_blank">Original</a>: pressed onto the shaft, if necessary with heat. It may break after being coupled to the motor, so we recommend to print 2x extra.
 * To clamp the couplings to the labyrinth shafts (not needed for the original):
     * V5: 2x M2x8 bolts (DIN 912) and 2x M2 nuts (DIN 934)
-    * V4: 4x M2 bolts and 4x M2 nuts (M2x10 should fit, estimated from the CAD model)
+    * V4: 4x M2x10 bolts (DIN 912) and 4x M2 nuts (DIN 934)
 * 2x <a href="assets/motors/motor_mounting_bracket_FER.step" target="_blank">Motor mounting brackets with the FER logo</a> (to 3d print), or the <a href="assets/motors/motor_mounting_bracket.step" target="_blank">original brackets</a>
 * 8x M2x6 B610 bolts fix couplers to the motors (included with motors)
 * 4x threaded wood inserts M4x8 and 4x M4x10 bolts to mount the brackets with the FER logo to the labyrinth (original brackets: 4x M3x10 bolts)
@@ -71,7 +71,7 @@ Hardware Setup
 
 4. Connect the motors to the labyrinth shafts:
     * V5: push the coupler, with the clamp ring on it, onto the shaft. Put the M2 nut into its slot on one side of the ring and tighten the M2x8 bolt from the other side.
-    * V4: slide the coupler onto the shaft, put the clamp half on and tighten the two M2 bolts evenly.
+    * V4: slide the coupler onto the shaft, put the clamp half on and tighten the two M2x10 bolts evenly.
     * Original: press the coupler onto the shaft. If necessary, slightly heat it with a heat gun or hair dryer to assist with the fitting.
 
     Slide the 3D-printed housings over the motors and secure them to the inserts in the labyrinth with the M4x10 bolts (original brackets: M3x10 bolts). The first two pictures show the V5 coupler and the bracket with the FER logo, the last one the original version.
